@@ -116,3 +116,11 @@ export function fmtHours(min: number): string {
   const r = h < 10 ? Math.round(h * 10) / 10 : Math.round(h);
   return `${r}h`;
 }
+
+/** Elapsed time, or with a time box the remaining time ("+" once it is over). */
+export function clockText(start: number, boxMin: number): string {
+  const elapsed = Date.now() - start;
+  if (!boxMin) return fmtElapsed(elapsed);
+  const left = boxMin * 60_000 - elapsed;
+  return left >= 0 ? fmtElapsed(left + 999) : `+${fmtElapsed(-left)}`;
+}

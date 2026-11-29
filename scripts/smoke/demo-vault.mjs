@@ -2,7 +2,7 @@
 // one review and a vision note. All dates are relative to the run day. No real content.
 // Standalone: node scripts/smoke/demo-vault.mjs <empty-directory>
 import { mkdirSync, readFileSync, writeFileSync, copyFileSync, existsSync, readdirSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -244,7 +244,8 @@ export function buildVaultFiles(today = isoDay(new Date())) {
   ].join("\n");
 
   files["Questlog/Vision.md"] = "---\ntype: questlog-vision\n---\nA finished little book, a conversation in Spanish without notes, and a garden that feeds the table.\n";
-  files[".obsidian/app.json"] = `${JSON.stringify({ alwaysUpdateLinks: true }, null, 2)}\n`;
+  // DOM menus, not the native macOS ones: a native menu has no elements for a step to read, and it would stay open on screen.
+  files[".obsidian/app.json"] = `${JSON.stringify({ alwaysUpdateLinks: true, nativeMenus: false }, null, 2)}\n`;
   files[".obsidian/community-plugins.json"] = `${JSON.stringify(["questlog"])}\n`;
   return files;
 }
@@ -255,7 +256,7 @@ const PLUGIN_FILES = ["main.js", "manifest.json", "styles.css"];
  * Writes the demo vault into `dir` and copies the built plugin from `pluginDir`.
  * Every target path is checked to lie inside `dir`.
  */
-export function writeDemoVault(dir, { pluginDir, today } = {}) {
+export function writeDemoVault(dir, { pluginDir, today, themeDir } = {}) {
   const root = resolve(dir);
   mkdirSync(root, { recursive: true });
   if (readdirSync(root).length) throw new Error(`Not empty: ${root}`);
@@ -273,6 +274,15 @@ export function writeDemoVault(dir, { pluginDir, today } = {}) {
       if (!existsSync(src)) throw new Error(`Missing built file ${src}; run npm run build first`);
       put(`.obsidian/plugins/questlog/${f}`, (t) => copyFileSync(src, t));
     }
+  }
+  // An installed theme to test against (read only: theme.css and manifest.json are copied, nothing is written back).
+  if (themeDir) {
+    const name = basename(resolve(themeDir));
+    for (const f of ["theme.css", "manifest.json"]) {
+      const src = join(themeDir, f);
+      if (existsSync(src)) put(`.obsidian/themes/${name}/${f}`, (t) => copyFileSync(src, t));
+    }
+    put(".obsidian/appearance.json", (t) => writeFileSync(t, `${JSON.stringify({ cssTheme: name }, null, 2)}\n`));
   }
   return written;
 }

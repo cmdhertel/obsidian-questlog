@@ -3,6 +3,7 @@ import { isoDay } from "../../data/dates";
 import { dismissRitual, type RitualId } from "../../data/rituals";
 import type QuestlogPlugin from "../../main";
 import { t } from "../../i18n";
+import { button } from "../components";
 import type { Ctx } from "../ctx";
 
 let seq = 0;
@@ -29,6 +30,11 @@ export function stepHead(card: HTMLElement, i: number, n: number, title: string)
 
 export function actionRow(card: HTMLElement): HTMLElement {
   return card.createDiv({ cls: "ql-ritual-actions" });
+}
+
+/** "Not now" goes first in the row (left, apart from the step buttons), in the DOM as on screen. */
+export function notNow(acts: HTMLElement, onClick: () => void): void {
+  acts.prepend(button(acts, t("ritual.notNow"), onClick, { cls: "ql-btn-plain ql-ritual-later" }));
 }
 
 function clearDrafts(ctx: Ctx): void {

@@ -127,7 +127,7 @@ export function renderWeek(el: HTMLElement, ctx: Ctx): void {
     const v = values[i] ?? 0;
     const current = w.includes(days[0]!);
     const col = plot.createDiv({ cls: "ql-trend-col" + (current ? " is-current" : "") });
-    const b = col.createDiv({ cls: "ql-trend-bar" + (target && v >= target * 60 ? " is-met" : "") });
+    const b = col.createDiv({ cls: "ql-trend-bar" });
     b.style.height = `${(v / tmax) * 100}%`;
     b.setAttr("aria-label", `${t("common.week")} ${isoWeek(w[0]!).replace(/^\d{4}-W0?/, "")}: ${fmtHours(v)}`);
     const l = labels.createDiv({ cls: "ql-trend-label" + (current ? " is-current" : "") });

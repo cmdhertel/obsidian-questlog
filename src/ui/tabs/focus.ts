@@ -11,7 +11,7 @@ import { StartTimeModal, TaskSuggestModal } from "../modals";
 import { clampToday } from "../../data/startearlier";
 import type { StartOpts } from "../../timer";
 import { continueTitle } from "../startbox";
-import { act, button, empty, iconButton, liveClock, questIcon, questName, taskKey, timeOf } from "../components";
+import { act, button, empty, iconButton, keyToggle, liveClock, radioKeys, questIcon, questName, taskKey, timeOf } from "../components";
 
 export function renderFocus(el: HTMLElement, ctx: Ctx): void {
   const { store, plugin, state, today } = ctx;
@@ -31,7 +31,7 @@ export function renderFocus(el: HTMLElement, ctx: Ctx): void {
   if (!task && !running) {
     empty(stage, store.doneOn(today).length ? t("focus.allDone") : t("focus.nothing"), "target");
     const row = stage.createDiv({ cls: "ql-focus-actions" });
-    button(row, t("focus.pick"), () => new TaskSuggestModal(plugin, (x) => pick(ctx, x)).open(), { icon: "search", cta: true });
+    button(row, t("focus.choose"), () => new TaskSuggestModal(plugin, (x) => pick(ctx, x)).open(), { icon: "search", cta: true });
     if (isOn(plugin.settings, "plan")) button(row, t("tab.plan"), () => ctx.view.showTab("plan"), { icon: "list-checks" });
     continueButton(row, ctx);
     footer(el, ctx);
@@ -60,10 +60,11 @@ export function renderFocus(el: HTMLElement, ctx: Ctx): void {
   const box = running ? running.box ?? 0 : state.focusBox;
   if (running) liveClock(stage, running.start, box, "ql-focus-clock");
   else stage.createDiv({ cls: "ql-focus-clock ql-mono is-idle", text: box ? `${String(box).padStart(2, "0")}:00` : "00:00" });
-  stage.createDiv({ cls: "ql-focus-state", text: running ? (box ? t("focus.boxRunning", { n: box }) : t("focus.running")) : t("focus.paused") });
+  stage.createDiv({ cls: "ql-focus-state", text: running ? (box ? t("focus.boxRunning", { n: box }) : t("focus.running")) : t("focus.ready") });
 
   // Time box chips
   const chips = stage.createDiv({ cls: "ql-chips", attr: { role: "radiogroup", "aria-label": t("set.box") } });
+  radioKeys(chips);
   for (const b of TIME_BOXES) {
     const c = chips.createEl("button", {
       cls: "ql-chip-btn" + (b === box ? " is-active" : ""),
@@ -150,6 +151,7 @@ export function renderFocus(el: HTMLElement, ctx: Ctx): void {
       r.createSpan({ cls: "ql-next-text", text: x.text });
       r.createSpan({ cls: "ql-muted ql-small", text: questName(q) });
       r.onclick = () => pick(ctx, x);
+      keyToggle(r, () => pick(ctx, x));
     }
   }
 

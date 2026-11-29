@@ -1,5 +1,5 @@
 // Quests: the larger goals. Stat cards, a card grid (active / completed) and a detail page per quest.
-import { setIcon } from "obsidian";
+import { Menu, setIcon } from "obsidian";
 import { fmtHours, weekDays } from "../../data/dates";
 import { minutesByQuest, totalMinutes } from "../../data/stats";
 import type { Quest, QuestStatus, Session } from "../../data/model";
@@ -8,7 +8,7 @@ import { t } from "../../i18n";
 import type { Ctx } from "../ctx";
 import { QuestModal } from "../modals";
 import type { ContinueTarget } from "../../data/lastwork";
-import { act, addTaskField, bar, button, dayHint, empty, iconButton, pageHead, pill, playButton, questIcon, sectionHead, segmented, statCard, taskRow } from "../components";
+import { act, addTaskField, bar, button, dayHint, empty, headStat, iconButton, keyToggle, pageHead, pill, playButton, questIcon, sectionHead, segmented, statCard, taskRow } from "../components";
 import { addStageDialog, compassLine, renderStagePath, stageLabel } from "../stagepath";
 import { weekDotsView } from "../dots";
 import { isOn } from "../../settings";
@@ -43,16 +43,14 @@ export function renderQuests(el: HTMLElement, ctx: Ctx): void {
   const sessions = sessionsByQuest(store.allSessions());
   const allTime = minutesByQuest(store.allSessions());
 
+  // The counts live in the Active/Done switch below; the head only carries this week's quest hours (as on Home).
   const actions = pageHead(el, t("tab.quests"), t("quests.sub"));
+  const weekQuest = totalMinutes(store.sessions(weekDays(today)).filter((s) => store.isQuestWork(s.quest)));
+  headStat(actions.createDiv({ cls: "ql-headstats" }), fmtHours(weekQuest), t("home.week"));
   button(actions, t("quest.new"), () => new QuestModal(plugin).open(), { icon: "plus", cta: true });
 
   const live = store.quests.filter((q) => q.status !== "done");
   const done = store.quests.filter((q) => q.status === "done");
-  const stats = el.createDiv({ cls: "ql-stats" });
-  statCard(stats, t("quests.active"), String(store.activeQuests().length), { icon: "flag" });
-  statCard(stats, t("quests.done"), String(done.length), { icon: "trophy" });
-  const weekQuest = totalMinutes(store.sessions(weekDays(today)).filter((s) => store.isQuestWork(s.quest)));
-  statCard(stats, t("quests.thisWeek"), fmtHours(weekQuest), { icon: "timer" });
 
   segmented(
     el,
@@ -148,17 +146,25 @@ function renderDetail(el: HTMLElement, ctx: Ctx, q: Quest): void {
   const actions = head.createDiv({ cls: "ql-page-actions" });
   playButton(actions, ctx, questTarget(ctx, q), { text: true, running: plugin.timer.isRunningForQuest(q.name), cls: "mod-cta" });
   iconButton(actions, "pencil", t("quest.edit"), () => new QuestModal(plugin, q).open());
-  iconButton(actions, "file-text", t("task.openNote"), () => void plugin.app.workspace.openLinkText(q.path, "", false));
-  if (q.status === "active") {
-    iconButton(actions, "arrow-up", t("quest.moveUp"), act(() => store.moveQuest(q, -1)));
-    iconButton(actions, "arrow-down", t("quest.moveDown"), act(() => store.moveQuest(q, 1)));
-  }
+  // The rarer actions sit in one labelled menu, so the head stays one row down to a phone.
   const next: Record<QuestStatus, [QuestStatus, string, string][]> = {
     active: [["paused", "pause", t("quest.pause")], ["done", "trophy", t("quest.complete")]],
     paused: [["active", "play", t("quest.resume")], ["done", "trophy", t("quest.complete")]],
     done: [["active", "rotate-ccw", t("quest.reopen")]],
   };
-  for (const [to, icon, label] of next[q.status]) iconButton(actions, icon, label, act(() => store.updateQuest(q, { status: to })));
+  const more = iconButton(actions, "more-horizontal", t("quest.more"), () => {
+    const m = new Menu();
+    m.addItem((i) => i.setTitle(t("task.openNote")).setIcon("file-text").onClick(() => void plugin.app.workspace.openLinkText(q.path, "", false)));
+    if (q.status === "active") {
+      m.addItem((i) => i.setTitle(t("quest.moveUp")).setIcon("arrow-up").onClick(act(() => store.moveQuest(q, -1))));
+      m.addItem((i) => i.setTitle(t("quest.moveDown")).setIcon("arrow-down").onClick(act(() => store.moveQuest(q, 1))));
+    }
+    m.addSeparator();
+    for (const [to, icon, label] of next[q.status]) m.addItem((i) => i.setTitle(label).setIcon(icon).onClick(act(() => store.updateQuest(q, { status: to }))));
+    const r = more.getBoundingClientRect();
+    m.showAtPosition({ x: r.left, y: r.bottom + 4 }, more.doc);
+  });
+  more.setAttr("aria-haspopup", "menu");
 
   const mine = store.allSessions().filter((s) => s.quest === q.name);
   const weekMin = totalMinutes(store.sessions(weekDays(today)).filter((s) => s.quest === q.name));
@@ -229,6 +235,7 @@ function renderDetail(el: HTMLElement, ctx: Ctx, q: Quest): void {
       else state.expanded.add(key);
       ctx.rerender();
     };
+    keyToggle(h, () => h.click());
     if (isOpen) {
       const dl = dc.createDiv({ cls: "ql-list" });
       for (const x of done) taskRow(dl, ctx, x, { compact: true });

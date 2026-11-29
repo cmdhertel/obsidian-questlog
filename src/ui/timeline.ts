@@ -1,6 +1,6 @@
 // Time grid for one or more days, filled from logged sessions plus the running timer.
 // Used by Calendar (week or single day) and the Home sidebar (today).
-import { fmtClock, fmtDuration, isoDay, minutesOfDay, parseDay } from "../data/dates";
+import { fmtClock, fmtDuration, fmtHours, isoDay, minutesOfDay, parseDay } from "../data/dates";
 import { findGaps, gapSuggestions, hasFreeStretch, runningSpan, type Gap, type GapItem } from "../data/gaps";
 import type QuestlogPlugin from "../main";
 import { dur, layoutLanes, totalMinutes } from "../data/stats";
@@ -10,7 +10,7 @@ import { t, weekdayShort } from "../i18n";
 import type { Ctx } from "./ctx";
 import { SessionModal } from "./modals";
 import { resolveContinueSession } from "../data/lastwork";
-import { playButton, questName } from "./components";
+import { keyToggle, playButton, questName } from "./components";
 
 export interface TimelineOpts {
   hourPx?: number;
@@ -56,7 +56,8 @@ export function renderTimeline(el: HTMLElement, ctx: Ctx, days: string[], opts: 
       h.createSpan({ cls: "ql-cal-wd", text: weekdayShort(d) });
       h.createSpan({ cls: "ql-cal-date", text: String(d.getDate()) });
       const total = totalMinutes(sessions.filter((s) => s.day === day));
-      h.createSpan({ cls: "ql-cal-total ql-mono", text: total ? fmtDuration(total) : "" });
+      // Day totals read as on Plan and Review: hours with one decimal.
+      h.createSpan({ cls: "ql-cal-total ql-mono", text: total ? fmtHours(total) : "" });
     }
   }
 
@@ -126,6 +127,10 @@ function block(col: HTMLElement, ctx: Ctx, s: Session, top: number, bottom: numb
     e.stopPropagation();
     onClick();
   };
+  // The block opens its session like a button, from the keyboard too.
+  b.setAttr("role", "button");
+  b.setAttr("tabindex", "0");
+  keyToggle(b, onClick);
   return b;
 }
 

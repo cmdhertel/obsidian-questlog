@@ -51,6 +51,11 @@ describe("pickRitual", () => {
     expect(pickRitual(input({ ...yesterday, enabled: { close: false } }))).toBe("start-day");
   });
 
+  it("1. no start-day without an open task: there is nothing to pick", () => {
+    expect(pickRitual(input({ hasOpenTasks: false }))).toBeNull();
+    expect(pickRitual(input({ hasOpenTasks: true }))).toBe("start-day");
+  });
+
   it("1. start-day in the morning until 13:59", () => {
     expect(pickRitual(input())).toBe("start-day");
     expect(pickRitual(input({ nowMin: at(13, 59) }))).toBe("start-day");

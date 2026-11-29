@@ -10,7 +10,7 @@ import { fmtDate, t } from "../../i18n";
 import type { Ctx } from "../ctx";
 import { act, button, questIcon, questName, segmented, taskKey } from "../components";
 import { stageLabel } from "../stagepath";
-import { actionRow, closeRitual, dismissCard, goStep, groupName, ritualCard, stepHead, stepIndex } from "./frame";
+import { actionRow, closeRitual, dismissCard, goStep, groupName, notNow, ritualCard, stepHead, stepIndex } from "./frame";
 
 const WEEK = "ritual:plan:week";
 const hoursKey = (week: string, q: Quest) => `ritual:plan:h:${week}:${q.name}`;
@@ -68,7 +68,7 @@ export function renderPlanWeek(slot: HTMLElement, ctx: Ctx): void {
   const acts = actionRow(card);
   if (i > 0) button(acts, t("ritual.back"), () => goStep(ctx, i - 1));
   if (i < steps.length - 1) {
-    button(acts, t("ritual.skip"), () => goStep(ctx, i + 1), { cls: "ql-btn-plain" });
+    // Every step is optional: Next never needs an answer, so there is no separate Skip.
     button(acts, t("ritual.next"), () => goStep(ctx, i + 1));
   }
   button(
@@ -83,7 +83,7 @@ export function renderPlanWeek(slot: HTMLElement, ctx: Ctx): void {
     }),
     { cta: true },
   );
-  button(acts, t("ritual.notNow"), act(() => dismissCard(ctx, "plan-week")), { cls: "ql-btn-plain" });
+  notNow(acts, act(() => dismissCard(ctx, "plan-week")));
 }
 
 function renderHours(card: HTMLElement, ctx: Ctx, week: string, quests: Quest[], i: number, n: number): void {
