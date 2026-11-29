@@ -58,6 +58,7 @@ export function buildRitualInput(plugin: QuestlogPlugin, now = new Date()): Ritu
     nowMin: minutesOfDay(now),
     todayHasSessions: store.sessions([today]).length > 0,
     todayStarted: td?.dayStarted != null,
+    hasOpenTasks: store.allTasks().some((x) => !x.done),
     todayClosed: td?.dayClosed != null,
     yesterdayHasSessions,
     yesterdayClosed: yd?.dayClosed != null,

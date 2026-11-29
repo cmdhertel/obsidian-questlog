@@ -1099,6 +1099,8 @@ button.ql-stage-toggle:hover { background: var(--background-modifier-hover); }
 .ql-ritual-row-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .ql-ritual-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .ql-ritual-line .ql-ritual-actions { justify-content: flex-start; }
+/* "Not now" stands apart on the left; the step buttons (Back, Next/Finish) sit together on the right. */
+.ql-ritual-card .ql-ritual-actions > .ql-ritual-later { margin-right: auto; }
 .ql-ritual-done { display: flex; flex-direction: column; gap: 4px; }
 .ql-ritual-done-list { margin: 0; padding-left: 1.4em; font-size: var(--font-ui-small); }
 .ql-ritual-label { font-size: var(--font-ui-small); color: var(--text-muted); }

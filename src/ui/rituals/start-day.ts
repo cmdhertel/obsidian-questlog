@@ -6,7 +6,7 @@ import { fmtDate, t } from "../../i18n";
 import type { Ctx } from "../ctx";
 import { act, button, questName, taskKey } from "../components";
 import { QuestModal } from "../modals";
-import { actionRow, closeRitual, dismissCard, groupName, ritualCard } from "./frame";
+import { actionRow, closeRitual, dismissCard, groupName, notNow, ritualCard } from "./frame";
 
 const ONE = "ritual:start:one";
 const ALSO = "ritual:start:also";
@@ -36,7 +36,7 @@ export function renderStartDay(slot: HTMLElement, ctx: Ctx): void {
     const acts = actionRow(card);
     if (!store.activeQuests().length) button(acts, t("ritual.start.addQuest"), () => new QuestModal(plugin).open(), { icon: "plus" });
     button(acts, t("ritual.start.done"), act(() => finish(ctx, null, [], false)), { cta: true });
-    button(acts, t("ritual.notNow"), act(() => dismissCard(ctx, "start-day")), { cls: "ql-btn-plain" });
+    notNow(acts, act(() => dismissCard(ctx, "start-day")));
     return;
   }
 
@@ -113,7 +113,7 @@ export function renderStartDay(slot: HTMLElement, ctx: Ctx): void {
     t("ritual.start.done"),
     act(() => finish(ctx, findOne() ?? null, [...alsoSet(ctx)].map((k) => all.find((x) => taskKey(x) === k)).filter((x): x is Task => !!x), false)),
   );
-  button(acts, t("ritual.notNow"), act(() => dismissCard(ctx, "start-day")), { cls: "ql-btn-plain" });
+  notNow(acts, act(() => dismissCard(ctx, "start-day")));
 }
 
 /**

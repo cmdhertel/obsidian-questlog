@@ -26,6 +26,8 @@ export interface RitualInput {
   nowMin: number;
   todayHasSessions: boolean;
   todayStarted: boolean;
+  /** Some task is still open. Without one there is nothing to pick, so the start-day line stays away. Missing counts as true. */
+  hasOpenTasks?: boolean;
   todayClosed: boolean;
   yesterdayHasSessions: boolean;
   yesterdayClosed: boolean;
@@ -62,7 +64,7 @@ export function pickRitual(i: RitualInput): RitualId | null {
   const morning = i.nowMin < MORNING_UNTIL;
   if (on("close") && i.nowMin >= CLOSE_FROM && i.todayHasSessions && !i.todayClosed && d.close !== i.today) return "close-day";
   if (on("close") && morning && i.yesterdayHasSessions && !i.yesterdayClosed && i.yesterdayHasGaps && d.close !== yesterday) return "close-yesterday";
-  if (on("start") && morning && !i.todayStarted && d.start !== i.today) return "start-day";
+  if (on("start") && morning && !i.todayStarted && i.hasOpenTasks !== false && d.start !== i.today) return "start-day";
   if (on("week") && planDue(i) && d.week !== isoWeek(i.today)) return "plan-week";
   if (on("checkin") && i.checkinQuest && d.checkin !== i.today) return "check-in";
   return null;

@@ -10,7 +10,7 @@ import type { Ctx } from "../ctx";
 import { act, button, questIcon, questName, taskKey } from "../components";
 import { SessionModal } from "../modals";
 import { dayGaps, gapSuggestionsFor } from "../timeline";
-import { actionRow, closeRitual, dismissCard, goStep, groupName, ritualCard, stepHead, stepIndex } from "./frame";
+import { actionRow, closeRitual, dismissCard, goStep, groupName, notNow, ritualCard, stepHead, stepIndex } from "./frame";
 
 type Choice = "tomorrow" | "another" | "backlog" | "leave";
 const CHOICES: Choice[] = ["tomorrow", "another", "backlog", "leave"];
@@ -96,12 +96,12 @@ export function renderCloseDay(slot: HTMLElement, ctx: Ctx, day: string): void {
   const acts = actionRow(card);
   if (i > 0) button(acts, t("ritual.back"), () => goStep(ctx, i - 1));
   if (!last) {
-    button(acts, t("ritual.skip"), () => goStep(ctx, i + 1), { cls: "ql-btn-plain" });
+    // Every step is optional: Next never needs an answer, so there is no separate Skip.
     button(acts, t("ritual.next"), () => goStep(ctx, i + 1), { cta: true });
   } else {
     button(acts, t("ritual.close.finish"), act(() => finish(ctx, day, left)), { cta: true });
   }
-  button(acts, t("ritual.notNow"), act(() => dismissCard(ctx, isToday ? "close-day" : "close-yesterday")), { cls: "ql-btn-plain" });
+  notNow(acts, act(() => dismissCard(ctx, isToday ? "close-day" : "close-yesterday")));
 }
 
 function gapRow(parent: HTMLElement, ctx: Ctx, day: string, g: Gap): void {

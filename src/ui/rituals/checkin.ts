@@ -7,7 +7,7 @@ import { isOn } from "../../settings";
 import type { Ctx } from "../ctx";
 import { act, button, questIcon } from "../components";
 import { checkinQuestFor } from "../ritual";
-import { actionRow, closeRitual, dismissCard, groupName, ritualCard } from "./frame";
+import { actionRow, closeRitual, dismissCard, groupName, notNow, ritualCard } from "./frame";
 
 const ACTION = "ritual:checkin:action";
 const HOURS = "ritual:checkin:hours";
@@ -101,5 +101,5 @@ export function renderCheckin(slot: HTMLElement, ctx: Ctx, questName: string): v
     }),
     { cta: true },
   );
-  button(acts, t("ritual.notNow"), act(() => dismissCard(ctx, "check-in")), { cls: "ql-btn-plain" });
+  notNow(acts, act(() => dismissCard(ctx, "check-in")));
 }
