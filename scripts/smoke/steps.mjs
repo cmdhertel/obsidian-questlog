@@ -67,11 +67,24 @@ export async function enablePlugin(ctx) {
       await app.plugins.setEnable(true);
       await app.plugins.enablePlugin("questlog");
     }
+    // Restricted mode also switches off themes and snippets; a --theme run needs them back on.
+    if (app.customCss?.disabled && app.customCss.theme) await app.customCss.globallyEnable();
     app.setting?.close?.();
     ${DROP_MODALS}
     app.workspace.leftSplit.collapse(); app.workspace.rightSplit.collapse();
     return !!app.plugins.plugins.questlog;`, 30000);
   await wait(ctx, `app.plugins.plugins.questlog?.store?.quests?.length > 0`, "Questlog to load the demo quests", 20000);
+  // The demo vault is a fresh install and starts on Standard; the steps test every module, so switch them all on.
+  await setPreset(ctx, "full");
+}
+
+/** Switch the module preset (light, standard, full) and save, like the settings dropdown does. */
+export async function setPreset(ctx, preset) {
+  await ev(ctx, `const all = { plan:1, calendar:1, review:1, longReviews:1, hours:1, stages:1, vision:1, ritualStart:1, ritualClose:1, ritualWeek:1, ritualCheckin:1 };
+    const m = Object.fromEntries(Object.keys(all).map((k) => [k, true]));
+    if (${JSON.stringify(preset)} === "standard") Object.assign(m, { longReviews: false, stages: false, vision: false });
+    if (${JSON.stringify(preset)} === "light") for (const k of Object.keys(m)) m[k] = k === "calendar";
+    P.settings.modules = m; await P.saveSettings(); P.refreshViews(); await sleep(300); return 1;`);
 }
 
 /** Back to a known state before each step: no modal, no timer, no notices. */
@@ -138,6 +151,19 @@ const cardButton = (ctx, re) => clickIn(ctx, ".ql-ritual-card .ql-ritual-actions
 /** Fill a field like a person typing: value, then an input event. */
 const typeInto = (ctx, selector, text) =>
   ev(ctx, `const el=R().querySelector(${JSON.stringify(selector)}); el.focus(); el.value=${JSON.stringify(text)}; el.dispatchEvent(new Event("input",{bubbles:true})); el.blur(); await sleep(200); return true;`);
+
+/** Screenshot the whole page: the window grows to the page's height (capped), then goes back. */
+async function fullShot(ctx, name, width = ctx.size.width) {
+  await setViewport(ctx.c, { width, height: ctx.size.height });
+  await sleep(250);
+  const h = await ev(ctx, `const b=R()?.querySelector(".ql-body"); return b ? Math.min(4000, Math.max(${ctx.size.height}, innerHeight - b.clientHeight + b.scrollHeight)) : ${ctx.size.height}`);
+  await setViewport(ctx.c, { width, height: h });
+  await sleep(350);
+  await ctx.shot(name);
+}
+
+const setMode = (ctx, mode) =>
+  ev(ctx, `document.body.classList.remove("theme-dark","theme-light"); document.body.classList.add("theme-${mode}"); await sleep(200)`);
 
 // ---------------------------------------------------------------- steps
 
@@ -307,7 +333,7 @@ export const steps = [
       const notices = await ev(ctx, String.raw`
         const task=P.store.allTasks().find(x=>!x.done); const seen=[];
         for (let i=0;i<2;i++){ await P.timer.start(task,{box:1,startedAt:Date.now()-90000}); P.timer.checkBox(); P.timer.checkBox(); await sleep(200);
-          seen.push(document.querySelectorAll(".notice").length); document.querySelectorAll(".notice").forEach(n=>n.remove()); await P.timer.discard(); }
+          seen.push(document.querySelectorAll(".notice").length); await P.timer.discard(); document.querySelectorAll(".notice").forEach(n=>n.remove()); }
         return seen;`);
       assert(notices[0] === 1 && notices[1] === 1, `announcements per run: ${notices}`);
     },
@@ -1209,7 +1235,8 @@ export const steps = [
               const v=R(), body=v.querySelector(".ql-body");
               const vis=(e)=>{const b=e.getBoundingClientRect(); return b.width>0&&b.height>0&&!e.closest("[hidden]")};
               const name=(e)=>(e.className||e.tagName).toString().split(" ")[0]+":"+(e.getAttribute("aria-label")||e.textContent).trim().slice(0,24);
-              const small=[...v.querySelectorAll("button, [role=button], select, input[type=checkbox]")].filter(vis)
+              // Calendar blocks are as tall as their session (a 4-minute session is a sliver); their size is the data, not a target.
+              const small=[...v.querySelectorAll("button, [role=button], select, input[type=checkbox]")].filter(vis).filter(e=>!e.matches(".ql-cal-block"))
                 .filter(e=>{const b=(e.matches("input")&&e.closest("label")||e).getBoundingClientRect(); return b.height<43.5 || b.width<43.5}).map(name);
               const tiny=[...v.querySelectorAll("input:not([type=checkbox]):not([type=radio]), textarea, select")].filter(vis)
                 .filter(e=>parseFloat(getComputedStyle(e).fontSize)<16).map(name);
@@ -1281,6 +1308,120 @@ export const steps = [
         assert(w.board && !w.day && w.saved === "week", `week view: ${JSON.stringify(w)}`);
       } finally {
         await ev(ctx, `P.settings.planView="auto"; await P.saveSettings(); const v=app.workspace.getLeavesOfType("questlog-view")[0]?.view; if (v) v.state.planDay=window.moment().format("YYYY-MM-DD");`);
+        await restore(ctx, snap);
+      }
+    },
+  },
+  // ---------------------------------------------------------------- decisions of the UI/UX pass
+  {
+    name: "uiux-decisions",
+    issue: "uiux",
+    each: true,
+    run: async (ctx) => {
+      // Quests: no stat cards repeating the switch's counts, one head stat, the counts in the switch.
+      await tab(ctx, "quests");
+      const q = await ev(ctx, String.raw`const v=R(); return {cards:v.querySelectorAll(".ql-page > .ql-stats .ql-stat").length, head:v.querySelectorAll(".ql-page-head .ql-headstat").length, seg:[...v.querySelectorAll(".ql-seg button")].map(b=>b.textContent).join("|")}`);
+      assert(q.cards === 0 && q.head === 1 && /\d/.test(q.seg), `quests overview: ${JSON.stringify(q)}`);
+      // Quest detail: Start, Edit and one labelled menu; the rest are menu items with text.
+      await clickIn(ctx, ".ql-qcard", /Travel book/);
+      await wait(ctx, `R().querySelector(".ql-qdetail-head")`, "the quest detail");
+      const d = await ev(ctx, String.raw`const a=R().querySelector(".ql-qdetail-head .ql-page-actions"); const n=a.querySelectorAll("button").length;
+        const more=a.querySelector('[aria-haspopup="menu"]'); more.click(); await sleep(300);
+        const items=[...document.querySelectorAll(".menu .menu-item-title")].map(e=>e.textContent); document.body.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true})); document.querySelectorAll(".menu").forEach(m=>m.remove());
+        const h=a.getBoundingClientRect().height; return {n, items, oneRow: h < 60}`);
+      assert(d.n === 3 && d.oneRow, `quest head actions: ${JSON.stringify(d)}`);
+      assert(d.items.length >= 4 && d.items.some((x) => /Open note|Notiz öffnen/.test(x)) && d.items.some((x) => /Complete quest|Quest abschließen/.test(x)), `quest menu: ${JSON.stringify(d.items)}`);
+      // Rituals: Not now first, no Skip.
+      await openRitual(ctx, "ritual-close-day");
+      const r = await ev(ctx, String.raw`return [...R().querySelectorAll(".ql-ritual-card .ql-ritual-actions button")].map(b=>b.textContent)`);
+      assert(r.length && /^(Not now|Nicht jetzt)$/.test(r[0]) && !r.some((x) => /^(Skip|Überspringen)$/.test(x)), `ritual footer: ${JSON.stringify(r)}`);
+      await ctx.shot("uiux-quest-head");
+    },
+    timeout: 60000,
+  },
+  // ---------------------------------------------------------------- README screenshots
+  // Run alone on a fresh demo vault, so no earlier step has changed its data:
+  //   npm run smoke -- --only readme-shots   then copy .smoke/out/<run>/readme-<tab>-desktop-en.png to images/<tab>.png
+  {
+    name: "readme-shots",
+    issue: "readme",
+    shot: false,
+    timeout: 120000,
+    run: async (ctx) => {
+      await setMode(ctx, "dark");
+      await setViewport(ctx.c, { width: 1280, height: 800, scale: 2 });
+      try {
+        for (const id of ["home", "plan", "calendar", "quests", "review"]) {
+          await tab(ctx, id);
+          await sleep(300);
+          await ctx.shot(`readme-${id}`);
+        }
+        // Focus with a running clock on a quest task, started a while ago.
+        await ev(ctx, `const x=P.store.allTasks().find((t)=>!t.done && P.store.quests.some((q)=>q.kind==="quest" && q.status==="active" && q.path===t.questPath)); await P.timer.start(x); await P.timer.setStart(Date.now()-23*60000); await sleep(1200);`);
+        await tab(ctx, "focus");
+        await sleep(300);
+        await ctx.shot("readme-focus");
+      } finally {
+        await ev(ctx, `await P.timer.discard(); document.querySelectorAll(".notice").forEach((n)=>n.remove());`);
+        await setViewport(ctx.c, { width: ctx.size.width, height: ctx.size.height });
+      }
+    },
+  },
+  // ---------------------------------------------------------------- UI gallery (the before/after set of the UI/UX pass)
+  {
+    name: "ui-gallery",
+    issue: "uiux",
+    each: true,
+    shot: false,
+    timeout: 300000,
+    run: async (ctx) => {
+      const snap = await snapshot(ctx);
+      try {
+        // Every tab, whole page, dark and light.
+        for (const mode of ["dark", "light"]) {
+          await setMode(ctx, mode);
+          for (const id of TABS) {
+            await tab(ctx, id);
+            await fullShot(ctx, `gallery-${mode}-${id}`);
+          }
+        }
+        await setMode(ctx, "dark");
+        // The smallest phone.
+        if (ctx.size.phone) {
+          for (const id of TABS) {
+            await tab(ctx, id);
+            await fullShot(ctx, `gallery-320-${id}`, 320);
+          }
+        }
+        // A running timer: Home, Focus and zen.
+        await ev(ctx, `await P.timer.startQuest(P.store.quests[0].name); await sleep(1500);`);
+        for (const id of ["home", "focus"]) {
+          await tab(ctx, id);
+          await fullShot(ctx, `gallery-timer-${id}`);
+        }
+        await ev(ctx, `const v=app.workspace.getLeavesOfType("questlog-view")[0].view; v.state.zen="zen"; v.refresh?.() ?? v.render?.(); await sleep(400);`);
+        await ctx.shot("gallery-timer-zen");
+        await ev(ctx, `const v=app.workspace.getLeavesOfType("questlog-view")[0].view; v.state.zen=null; await P.timer.discard(); await sleep(300);`);
+        // Presets: what a fresh install (Standard) and Light show.
+        for (const preset of ["standard", "light"]) {
+          await setPreset(ctx, preset);
+          for (const id of preset === "light" ? ["home", "focus", "calendar"] : ["home", "focus", "plan", "review"]) {
+            await tab(ctx, id);
+            await fullShot(ctx, `gallery-preset-${preset}-${id}`);
+          }
+        }
+        await setPreset(ctx, "full");
+        // Empty states: point Questlog at an empty folder.
+        await ev(ctx, `P.settings.folder="Smoke empty"; await P.store.reload(); await sleep(400);`);
+        for (const id of TABS) {
+          await tab(ctx, id);
+          await fullShot(ctx, `gallery-empty-${id}`);
+        }
+      } finally {
+        await ev(ctx, `P.settings.folder="Questlog"; await P.saveSettings(); await P.store.reload(); await sleep(400);`);
+        await setPreset(ctx, "full");
+        await setMode(ctx, "dark");
+        await setViewport(ctx.c, { width: ctx.size.width, height: ctx.size.height });
         await restore(ctx, snap);
       }
     },

@@ -1,5 +1,7 @@
 // Smoke test: builds the plugin, starts its OWN Obsidian on a generated demo vault and drives it over CDP.
-//   npm run smoke [-- --keep] [-- --only <text>[,<text>…]] [-- --lang en|de] [-- --no-build] [-- --fail-test]
+//   npm run smoke [-- --keep] [-- --only <text>[,<text>…]] [-- --lang en|de] [-- --size desktop,narrow,phone] [-- --no-build] [-- --fail-test]
+//     [-- --theme <theme folder> [-- --theme-classes "a b"]]  run in an installed theme (copied, read only); the classes
+//     stand in for Style Settings choices. Screenshots get the theme's name as a suffix.
 // Safety: demo vault and profile live in a new folder in the system's temp directory, on an own debugging port; never
 // attaches to a port it did not open, refuses a work folder outside the temp directory, and only ever stops the process
 // it spawned itself (child handle). Report and screenshots go to .smoke/out/ in the repo.
@@ -7,7 +9,7 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertInside, writeDemoVault } from "./smoke/demo-vault.mjs";
 import { clearViewport, connect, endpointUp, setViewport, sleep } from "./smoke/cdp.mjs";
@@ -25,7 +27,7 @@ const SIZES = [
   { name: "desktop", width: 1280, height: 800 },
   { name: "narrow", width: 700, height: 800 },
   { name: "phone", width: 420, height: 900, phone: true },
-];
+].filter((s) => !opt("size") || opt("size").split(",").includes(s.name));
 const LANGS = opt("lang") ? [opt("lang")] : ["en", "de"];
 const SCALE = Number(process.env.SMOKE_SCALE || 1);
 
@@ -79,7 +81,10 @@ mkdirSync(profile, { recursive: true });
 mkdirSync(outDir, { recursive: true });
 
 if (!flag("no-build")) execFileSync("npm", ["run", "build"], { cwd: repo, stdio: "inherit" });
-writeDemoVault(vault, { pluginDir: repo });
+const themeClasses = (opt("theme-classes") || "").split(/\s+/).filter(Boolean);
+const themeDir = opt("theme") ? resolve(opt("theme")) : undefined;
+if (themeDir && !existsSync(join(themeDir, "theme.css"))) fail(`no theme.css in ${themeDir}`);
+writeDemoVault(vault, { pluginDir: repo, themeDir });
 writeFileSync(
   join(profile, "obsidian.json"),
   JSON.stringify({ vaults: { smokedemo0001: { path: vault, ts: Date.now(), open: true } } }),
@@ -142,8 +147,9 @@ try {
     size: SIZES[0],
     lang: LANGS[0],
     step: "",
+    theme: themeDir ? basename(themeDir).toLowerCase() : "",
     async shot(name = this.step) {
-      const file = join(outDir, `${name}-${this.size.name}-${this.lang}.png`);
+      const file = join(outDir, `${name}-${this.size.name}-${this.lang}${this.theme ? `-${this.theme}` : ""}.png`);
       writeFileSync(file, await c.screenshot());
     },
   };
@@ -164,6 +170,7 @@ try {
         if (!step.each && !first) continue;
         ctx.step = step.name;
         await resetState(ctx);
+        if (themeClasses.length) await c.ev(`document.body.classList.add(...${JSON.stringify(themeClasses)}); return 1`);
         c.takeErrors();
         const t0 = Date.now();
         let problem = null;

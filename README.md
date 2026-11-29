@@ -67,14 +67,14 @@ Questlog works offline. It makes no network requests, collects no data, and only
 | **Plan** | **Day** or **Week** (remembered; narrow panes start with Day). Week: a board with the backlog plus one column per day. Day: the backlog right beside one day, with a strip of the week's days above it; drop a task on a day in the strip to plan it there. Drag tasks between columns, use the task menu (**Move to**, which also works on touch), or the ☀ button on a backlog task to plan it for today in one click. Unfinished tasks of past days carry over to today by themselves. The backlog has a search field and one chip per quest; both only hide rows. On a wide pane narrower than the full week, the backlog folds into a rail on the left that opens as an overlay. |
 | **Calendar** | A **Week** view filled from your timer sessions, or a **Day** view: one day with a strip of the week's seven days and the day's sessions as a list next to (or under) the grid. The switch is remembered; until you pick one, narrow panes show the day and wider panes the week. Click an empty slot to add time, click a block or a list row to edit it. |
 | **Focus** | One task, a large clock with an optional time box (25 / 50 / 90 min), a session note, and the next tasks of the day. |
-| **Quests** | Quest cards with weekly progress, the current stage and a row of week dots; open one for its stage path or its story. Create, pause, finish and reorder quests. |
+| **Quests** | Quest cards with weekly progress, the current stage and a row of week dots; open one for its stage path or its story. Create quests; open one and use **⋯** to pause, finish, reorder or open its note. |
 | **Review** | The week in numbers: quest work vs. *Other*, hours per quest against target, a per-day chart, an 8-week trend, the done list, and the weekly questions. Switch to **Month**, **Quarter** or **Year** for the same frame over a longer range, each with its own questions (see below). |
 
 ![The Plan tab with a backlog and one column per day](images/plan.png)
 
 ![The Focus tab with one task and a running clock](images/focus.png)
 
-The layout adapts to the pane: a wide main tab, a narrow sidebar, or a phone. All controls are visible without hovering.
+The layout adapts to the pane: a wide main tab, a narrow sidebar, or a phone. All controls are visible without hovering and work from the keyboard. Completing a task or discarding a running timer shows **Undo** for a few seconds. With *reduce motion* set in your system, nothing in Questlog animates.
 
 ### On a phone
 
@@ -85,11 +85,11 @@ The layout adapts to the pane: a wide main tab, a narrow sidebar, or a phone. Al
 
 ## Rituals
 
-Four short routines live on Home (each can be switched off under **Settings → Modules**). At most one of them is offered at a time, as a single line under the vision with a button and **Not now**. Nothing opens by itself, every step can be skipped, and a missed day or week is never counted against you.
+Four short routines live on Home (each can be switched off under **Settings → Modules**). At most one of them is offered at a time, as a single line under the vision with a button and **Not now**. Nothing opens by itself, every step is optional (**Next** moves on without an answer), and a missed day or week is never counted against you.
 
 | Ritual | Offered | What it does |
 | --- | --- | --- |
-| **Start the day** | Mornings, until the day is started | Pick the one thing that matters today from today's tasks (or one suggestion per quest with nothing planned), optionally add more, then start the timer on it or just finish. |
+| **Start the day** | Mornings, until the day is started, while some task is open | Pick the one thing that matters today from today's tasks (or one suggestion per quest with nothing planned), optionally add more, then start the timer on it or just finish. |
 | **Close the day** | From 16:00 on a day with logged time; the next morning when yesterday has untracked gaps | Fill or wave off the gaps between sessions, look at what you finished, write one sentence about the day, and decide where open tasks go (tomorrow, another day, the backlog, or leave them). |
 | **Plan the week** | Once this week's review is answered, or on Monday | Hours per quest for this or next week (prefilled from last time), a look at each quest's current stage, and a day for the tasks of the current stages. |
 | **Quest check-in** | When an active quest with an hour target has had no time for a few full weeks (setting, default 3) | Keep, pause, shrink the weekly hours, or finish the quest, with an optional note. |
