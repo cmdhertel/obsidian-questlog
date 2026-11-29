@@ -154,7 +154,8 @@ function dayColumn(board: HTMLElement, ctx: Ctx, day: string, sessions: Session[
     for (const x of open) taskRow(list, ctx, x, { showQuest: true, day, compact, expandable: compact, hint: compact ? undefined : hint(x) });
   }
   for (const x of done) taskRow(list, ctx, x, { showQuest: true, compact, expandable: compact });
-  if (!open.length && !done.length) empty(list, past ? t("plan.pastEmpty") : t("plan.dayEmpty"), past ? "moon" : "sun");
+  // A past day with nothing on it stays quiet: a muted line, no icon, so a row of them does not read as a wall of empties.
+  if (!open.length && !done.length) empty(list, past ? t("plan.pastEmpty") : t("plan.dayEmpty"), past ? null : "sun");
   if (!past) addTaskField(col, ctx, { quests: store.workable(), defaultQuest: store.other, day, stateKey: `plan-${day}` });
 }
 
@@ -273,7 +274,7 @@ function backlogColumn(board: HTMLElement, ctx: Ctx, planTo: string): void {
       rows.push({ el, group: head, text: x.text, quest: g.name });
     }
   }
-  if (!total) empty(blist, t("plan.backlogEmpty"), "archive");
+  if (!total) empty(blist, store.allTasks().some((x) => !x.done) ? t("plan.backlogEmpty") : t("plan.noTasks"), "archive");
   const none = blist.createDiv({ cls: "ql-backlog-none ql-small ql-muted", text: t("plan.searchNone") });
   addTaskField(body, ctx, { quests: workable, defaultQuest: store.other, day: null, stateKey: "plan-backlog" });
 

@@ -74,7 +74,8 @@
 .ql-muted { color: var(--text-muted); }
 .ql-small { font-size: var(--font-ui-smaller); }
 .ql-mono { font-family: var(--font-monospace); font-variant-numeric: tabular-nums; }
-.ql-good { color: var(--color-green); }
+/* A reached target reads plainly, not in a second accent colour: the quest colour stays the only one. */
+.ql-good { color: var(--text-normal); font-weight: var(--font-semibold); }
 .ql-wide { width: 100%; }
 
 .ql-dot {
@@ -159,8 +160,7 @@
   background: var(--background-modifier-border);
   overflow: hidden;
 }
-.ql-bar-fill { height: 100%; border-radius: 3px; background: var(--ql-color); transition: width 0.3s ease; }
-.ql-bar.is-full .ql-bar-fill { background: var(--color-green); }
+.ql-bar-fill { height: 100%; border-radius: 3px; background: var(--ql-color); transition: width 0.2s ease; }
 
 .ql-section { display: flex; flex-direction: column; gap: var(--size-4-2); }
 .ql-section-head {
@@ -212,6 +212,8 @@
 }
 .ql-empty-icon { display: inline-flex; }
 .ql-empty-icon svg { width: 20px; height: 20px; }
+.ql-empty.is-quiet { padding: var(--size-4-2) var(--size-4-1); font-size: var(--font-ui-smaller); }
+.ql-empty > .ql-btn { margin-top: var(--size-4-1); }
 
 /* ---------------------------------------------------------------- page head */
 
@@ -228,6 +230,9 @@
 .ql-headstat-value { font-size: var(--font-ui-medium); font-weight: var(--font-semibold); }
 .ql-headstat-label { font-size: var(--font-ui-smaller); color: var(--text-muted); }
 .ql-w-narrow .ql-headstat { align-items: flex-start; }
+/* A narrow pane stacks the head: title first at full width, then the stats and controls below it. */
+.ql-w-narrow .ql-page-head { flex-direction: column; align-items: stretch; }
+.ql-w-narrow .ql-page-titles { flex: none; }
 
 .ql-navgroup { display: inline-flex; align-items: center; gap: 2px; }
 
@@ -266,8 +271,10 @@
 .ql-stat-label { display: flex; align-items: center; gap: 6px; font-size: var(--font-ui-smaller); color: var(--text-muted); }
 .ql-stat-icon { display: inline-flex; }
 .ql-stat-icon svg { width: 14px; height: 14px; }
-.ql-stat-value { font-size: 1.4em; font-weight: var(--font-semibold); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ql-stat-sub { margin-left: 4px; font-size: var(--font-ui-small); font-weight: normal; color: var(--text-muted); }
+/* The value stays on one line; the small text beside it wraps below on a narrow card instead of being cut off. */
+.ql-stat-value { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; font-size: 1.4em; font-weight: var(--font-semibold); line-height: 1.2; min-width: 0; }
+.ql-stat-value > :first-child { white-space: nowrap; }
+.ql-stat-sub { font-family: var(--font-interface); font-size: var(--font-ui-small); font-weight: normal; color: var(--text-muted); }
 .ql-stat .ql-bar { flex: none; margin-top: 2px; }
 
 .ql-seg {
@@ -322,6 +329,15 @@
 /* ---------------------------------------------------------------- tasks */
 
 .ql-list { display: flex; flex-direction: column; gap: 2px; min-height: 8px; border-radius: var(--ql-radius); transition: background 0.1s; }
+/* A slim list (a phone at 320 px, a sidebar): the time chip and the buttons go below the text,
+   so the task text keeps the full width instead of breaking letter by letter. */
+.ql-list { container: ql-list / inline-size; }
+@container ql-list (max-width: 320px) {
+  .ql-task { flex-wrap: wrap; row-gap: 0; }
+  .ql-task .ql-task-main { flex: 1 1 calc(100% - 32px); }
+  .ql-task > .ql-chip { margin-left: 24px; }
+  .ql-task .ql-task-actions { margin-left: auto; }
+}
 .ql-list.is-drop { background: color-mix(in srgb, var(--interactive-accent) 8%, transparent); outline: 1px dashed color-mix(in srgb, var(--interactive-accent) 50%, transparent); }
 
 .ql-task {
@@ -456,7 +472,7 @@
 .ql-focus-clock.is-idle { color: var(--text-faint); }
 .ql-focus-clock.is-over { color: var(--color-orange); }
 .ql-w-narrow .ql-focus-clock { font-size: 2.8em; }
-.ql-focus-state { font-size: var(--font-ui-smaller); color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.ql-focus-state { font-size: var(--font-ui-smaller); color: var(--text-muted); }
 .ql-focus-invested { font-size: var(--font-ui-small); color: var(--text-muted); }
 
 .ql-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
@@ -573,7 +589,7 @@
 .ql-page-calendar .ql-cal-headrow, .ql-page-calendar .ql-cal-body { min-width: calc(44px + var(--ql-days, 7) * 72px); }
 .ql-cal-headrow { background: var(--background-secondary); border-bottom: 1px solid var(--ql-border); }
 .ql-cal-dayhead { display: flex; flex-direction: column; align-items: center; padding: 6px 2px; border-left: 1px solid var(--ql-border); }
-.ql-cal-wd { font-size: var(--font-ui-smaller); color: var(--text-muted); text-transform: uppercase; }
+.ql-cal-wd { font-size: var(--font-ui-smaller); color: var(--text-muted); }
 .ql-cal-date { font-size: var(--font-ui-medium); font-weight: var(--font-semibold); line-height: 1.3; }
 .ql-cal-dayhead.is-today .ql-cal-date {
   background: var(--interactive-accent);
@@ -639,7 +655,11 @@
 }
 .ql-cal-gap-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .ql-cal-gap:hover, .ql-cal-gap:focus-visible { background: var(--background-modifier-hover); }
+.ql-cal-block:focus-visible { outline: 2px solid var(--background-modifier-border-focus); outline-offset: 1px; z-index: 3; }
 .ql-cal-gap.is-edge { border-color: var(--background-modifier-border-hover); }
+/* A day with nothing logged: one quiet line at the top, not a full-height dashed box. The whole stretch stays the target. */
+.ql-cal-gap.is-empty { border-color: transparent; align-items: flex-start; padding-top: 4px; color: var(--text-faint); }
+.ql-cal-gap.is-empty:hover, .ql-cal-gap.is-empty:focus-visible { border-color: var(--background-modifier-border-hover); color: var(--text-muted); }
 .ql-gap-fill { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
 .ql-gap-fill-label { color: var(--text-muted); font-size: var(--font-ui-small); }
 .ql-gap-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -655,7 +675,6 @@
 
 .ql-review { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ql-gap); }
 .ql-w-wide .ql-review { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.ql-cal-block:focus-visible { outline: 2px solid var(--background-modifier-border-focus); outline-offset: 1px; z-index: 3; }
 
 .ql-split { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--background-modifier-border); gap: 2px; }
 .ql-split-part { min-width: 0; flex-basis: 0; }
@@ -693,7 +712,6 @@
 .ql-trend-col { height: 100%; display: flex; align-items: flex-end; justify-content: center; }
 .ql-trend-bar { width: 100%; max-width: 34px; min-height: 2px; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--interactive-accent) 45%, transparent); }
 .ql-trend-col.is-current .ql-trend-bar { background: var(--interactive-accent); }
-.ql-trend-col .ql-trend-bar.is-met { background: var(--color-green); }
 .ql-trend-target { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--text-muted); pointer-events: none; }
 .ql-trend-target-label { position: absolute; right: 0; bottom: 2px; font-size: 10px; color: var(--text-muted); background: var(--ql-card-bg); padding: 0 3px; }
 .ql-trend-labels { display: grid; grid-template-columns: repeat(var(--ql-cols, 8), minmax(0, 1fr)); gap: 6px; text-align: center; }
@@ -793,10 +811,10 @@
 .ql-w-mid .ql-focus-clock.ql-zen-clock { font-size: 5.5em; }
 .ql-w-narrow .ql-focus-clock.ql-zen-clock { font-size: 3.6em; }
 .ql-w-narrow .ql-zen-task { font-size: 1.35em; }
-.ql-zen-controls { display: flex; gap: var(--size-4-2); margin-top: var(--size-4-4); opacity: 0.35; transition: opacity 0.2s ease; }
+/* Quieter than the clock, but always readable: a faded control is a hover-only control on dark themes. */
+.ql-zen-controls { display: flex; gap: var(--size-4-2); margin-top: var(--size-4-4); opacity: 0.7; transition: opacity 0.2s ease; }
 .ql-zen-controls:hover, .ql-zen-controls:focus-within { opacity: 1; }
 .ql-zen-controls .ql-icon-btn { --icon-size: var(--icon-l); padding: var(--size-4-2); }
-@media (hover: none) { .ql-zen-controls { opacity: 0.7; } }
 
 /* Start box and Continue (#5, #7) */
 .ql-sb-row { display: flex; align-items: center; gap: var(--size-4-2); }
@@ -1141,7 +1159,6 @@ button.ql-stage-toggle:hover { background: var(--background-modifier-hover); }
 .ql-prow-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .ql-prow-status { flex: none; font-size: var(--font-ui-smaller); color: var(--text-muted); border: 1px solid var(--background-modifier-border); border-radius: 999px; padding: 0 6px; }
 .ql-prow-nums { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
-.ql-prow .ql-bar.is-full .ql-bar-fill { background: var(--ql-color); }
 .ql-w-narrow .ql-prow { grid-template-columns: minmax(0, 1fr) auto; }
 .ql-w-narrow .ql-prow > .ql-bar { grid-column: 1 / -1; grid-row: 2; }
 
@@ -1186,7 +1203,6 @@ button.ql-stage-toggle:hover { background: var(--background-modifier-hover); }
 .ql-ytable tbody tr + tr > * { border-top: 1px solid var(--background-modifier-border); }
 .ql-ytable td { width: 18%; }
 .ql-ytable .ql-bar { margin-bottom: 2px; }
-.ql-ytable .ql-bar.is-full .ql-bar-fill { background: var(--ql-color); }
 
 .ql-ownwords-pick { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
 .ql-ownwords-pick select { max-width: 100%; }
