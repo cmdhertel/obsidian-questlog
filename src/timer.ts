@@ -5,6 +5,7 @@ import { resolveContinue, type ContinueTarget } from "./data/lastwork";
 import type { Quest, RunningTimer, Task } from "./data/model";
 import { runToSessions, workTitle } from "./data/timerlog";
 import { t } from "./i18n";
+import { undoNotice } from "./ui/undo";
 
 export interface StartOpts {
   box?: number;
@@ -176,10 +177,19 @@ export class Timer {
   }
 
   /** Throw away the running timer without logging. */
+  /** Throw the running timer away, with an Undo in the notice (nothing is logged, so this is the only way back). */
   async discard(): Promise<void> {
+    const prev = this.plugin.settings.timer;
     this.plugin.settings.timer = null;
     await this.plugin.saveSettings();
     this.plugin.refreshViews();
+    if (!prev) return;
+    undoNotice(t("timer.discarded", { task: this.title(prev) }), async () => {
+      if (this.plugin.settings.timer) return;
+      this.plugin.settings.timer = prev;
+      await this.plugin.saveSettings();
+      this.plugin.refreshViews();
+    });
   }
 
   /** Title for notices: the task text, or the quest's display name for a quest-only run. */

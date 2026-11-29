@@ -1,6 +1,6 @@
 import { Menu, Notice, setIcon, setTooltip } from "obsidian";
 import type { Quest, Task } from "../data/model";
-import { addDays, fmtDuration, parseDay } from "../data/dates";
+import { addDays, clockText, fmtDuration, parseDay } from "../data/dates";
 import type { ContinueTarget } from "../data/lastwork";
 import type { Position } from "../data/plan";
 import { fmtDate, t } from "../i18n";
@@ -138,10 +138,20 @@ export function sectionHead(parent: HTMLElement, title: string, icon?: string, m
   return h.createDiv({ cls: "ql-section-actions" });
 }
 
-export function empty(parent: HTMLElement, text: string, icon = "sparkles"): HTMLElement {
-  const e = parent.createDiv({ cls: "ql-empty" });
-  setIcon(e.createSpan({ cls: "ql-empty-icon" }), icon);
+/**
+ * An empty state: an icon, one short line and at most one next step.
+ * Without an icon it is a quiet line (a past day with nothing on it).
+ */
+export function empty(
+  parent: HTMLElement,
+  text: string,
+  icon: string | null = "sparkles",
+  action?: { label: string; icon?: string; onClick: () => void },
+): HTMLElement {
+  const e = parent.createDiv({ cls: "ql-empty" + (icon ? "" : " is-quiet") });
+  if (icon) setIcon(e.createSpan({ cls: "ql-empty-icon" }), icon);
   e.createSpan({ text });
+  if (action) button(e, action.label, action.onClick, { icon: action.icon });
   return e;
 }
 
@@ -152,6 +162,13 @@ export function pageHead(parent: HTMLElement, title: string, sub?: string): HTML
   titles.createEl("h2", { cls: "ql-page-title", text: title });
   if (sub) titles.createDiv({ cls: "ql-page-sub", text: sub });
   return h.createDiv({ cls: "ql-page-actions" });
+}
+
+/** A page-head number: mono value over a small label (Home, Quests). */
+export function headStat(parent: HTMLElement, value: string, label: string): void {
+  const s = parent.createDiv({ cls: "ql-headstat" });
+  s.createSpan({ cls: "ql-headstat-value ql-mono", text: value });
+  s.createSpan({ cls: "ql-headstat-label", text: label });
 }
 
 /** A stat card: label, big value, optional small text and progress bar. */
@@ -172,16 +189,42 @@ export function statCard(
   return c;
 }
 
-/** Segmented control (two or three options). */
+/** Enter and Space act like a click on a `role="button"` element (only on the element itself, not its buttons). */
+export function keyToggle(el: HTMLElement, toggle: () => void): void {
+  el.onkeydown = (e) => {
+    if (e.target !== el) return;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      toggle();
+    }
+  };
+}
+
+/** Arrow keys move the choice within a radio group of buttons, as a native radio group does. */
+export function radioKeys(group: HTMLElement): void {
+  group.onkeydown = (e) => {
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!step) return;
+    const radios = Array.from(group.querySelectorAll<HTMLElement>('[role="radio"]'));
+    const i = radios.findIndex((r) => r === e.target);
+    if (i < 0) return;
+    e.preventDefault();
+    const next = radios[(i + step + radios.length) % radios.length];
+    next?.focus();
+    next?.click();
+  };
+}
+
+/** Segmented control (two or three options): toggle buttons, the chosen one pressed. */
 export function segmented<T extends string>(
   parent: HTMLElement,
   options: { id: T; label: string; count?: number }[],
   value: T,
   onChange: (v: T) => void,
 ): HTMLElement {
-  const s = parent.createDiv({ cls: "ql-seg", attr: { role: "tablist" } });
+  const s = parent.createDiv({ cls: "ql-seg", attr: { role: "group" } });
   for (const o of options) {
-    const b = s.createEl("button", { cls: "ql-seg-btn" + (o.id === value ? " is-active" : ""), attr: { role: "tab", "aria-selected": String(o.id === value) } });
+    const b = s.createEl("button", { cls: "ql-seg-btn" + (o.id === value ? " is-active" : ""), attr: { "aria-pressed": String(o.id === value) } });
     b.createSpan({ text: o.label });
     if (o.count !== undefined) b.createSpan({ cls: "ql-seg-count", text: String(o.count) });
     b.onclick = () => onChange(o.id);
@@ -196,7 +239,12 @@ export function timeOf(ctx: Ctx, task: Task): number {
 
 /** A live clock element, updated every second by the plugin. */
 export function liveClock(parent: HTMLElement, start: number, box = 0, cls = ""): HTMLElement {
-  return parent.createSpan({ cls: `ql-elapsed ql-mono ${cls}`.trim(), attr: { "data-start": String(start), "data-box": String(box) } });
+  // Filled right away, so a fresh render never shows an empty clock until the next tick.
+  return parent.createSpan({
+    cls: `ql-elapsed ql-mono ${cls}`.trim(),
+    text: clockText(start, box),
+    attr: { "data-start": String(start), "data-box": String(box) },
+  });
 }
 
 /** Live timer strip shown on every tab except Focus. */

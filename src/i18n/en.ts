@@ -24,6 +24,7 @@ const en = {
   "common.cancel": "Cancel",
   "common.delete": "Delete",
   "common.save": "Save",
+  "common.undo": "Undo",
   "common.week": "Week",
 
   "md.tasks": "Tasks",
@@ -73,6 +74,7 @@ const en = {
   "timer.startWork": "Start: {work}",
   "timer.pauseWork": "Pause: {work}",
   "timer.discardShort": "Discard",
+  "timer.discarded": "Timer discarded: {task}",
   "timer.logged": "Logged {time} on “{task}”",
   "timer.tooShort": "Timer stopped — too short to log.",
 
@@ -249,13 +251,14 @@ const en = {
   "nav.tomorrow": "Tomorrow",
 
   "focus.nothing": "Nothing planned. Pick one task and start.",
-  "focus.allDone": "Today's plan is done. Well done!",
+  "focus.allDone": "Today's plan is done.",
   "focus.pick": "Choose another",
+  "focus.choose": "Choose a task",
   "focus.now": "Focus now",
   "focus.skip": "Later",
   "focus.running": "Running",
   "focus.boxRunning": "{n} min time box",
-  "focus.paused": "Paused",
+  "focus.ready": "Ready",
   "focus.boxMin": "{n} min",
   "focus.boxFree": "Open",
   "focus.boxOver": "Time box over: {n} min on “{task}”. Take a break or keep going.",

@@ -26,6 +26,7 @@ const de: Record<keyof typeof en, string> = {
   "common.cancel": "Abbrechen",
   "common.delete": "Löschen",
   "common.save": "Speichern",
+  "common.undo": "Rückgängig",
   "common.week": "Woche",
 
   "md.tasks": "Aufgaben",
@@ -75,6 +76,7 @@ const de: Record<keyof typeof en, string> = {
   "timer.startWork": "Starten: {work}",
   "timer.pauseWork": "Pausieren: {work}",
   "timer.discardShort": "Verwerfen",
+  "timer.discarded": "Timer verworfen: {task}",
   "timer.logged": "{time} für „{task}“ erfasst",
   "timer.tooShort": "Timer gestoppt – zu kurz zum Erfassen.",
 
@@ -251,13 +253,14 @@ const de: Record<keyof typeof en, string> = {
   "nav.tomorrow": "Morgen",
 
   "focus.nothing": "Nichts geplant. Wähle eine Aufgabe und leg los.",
-  "focus.allDone": "Der Plan für heute ist erledigt. Gut gemacht!",
+  "focus.allDone": "Der Plan für heute ist erledigt.",
   "focus.pick": "Andere wählen",
+  "focus.choose": "Aufgabe wählen",
   "focus.now": "Jetzt fokussieren",
   "focus.skip": "Später",
   "focus.running": "Läuft",
   "focus.boxRunning": "{n}-Minuten-Zeitbox",
-  "focus.paused": "Pausiert",
+  "focus.ready": "Bereit",
   "focus.boxMin": "{n} Min.",
   "focus.boxFree": "Offen",
   "focus.boxOver": "Zeitbox vorbei: {n} Min. an „{task}“. Mach eine Pause oder arbeite weiter.",

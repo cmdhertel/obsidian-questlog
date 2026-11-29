@@ -2,12 +2,13 @@ import { Notice, Platform, Plugin, setIcon, setTooltip, type WorkspaceLeaf } fro
 import type { Task } from "./data/model";
 import type { StartOpts } from "./timer";
 import { QuestStore } from "./data/store";
-import { fmtElapsed, isoDay } from "./data/dates";
+import { clockText, isoDay } from "./data/dates";
 import { ActivityCounter, nudgeDue } from "./data/nudge";
 import { DEFAULT_SETTINGS, QuestlogSettingTab, mergeSettings, tabOn, type QuestlogSettings, type TabId } from "./settings";
 import { Timer } from "./timer";
 import { workTitle } from "./data/timerlog";
 import { act, questName } from "./ui/components";
+import { undoNotice } from "./ui/undo";
 import { QuestlogView, VIEW_TYPE, type OpenRitual, type ZenMode } from "./ui/view";
 import { closeDayTarget, ritualTarget } from "./ui/ritual";
 import { StartBox, continueTitle } from "./ui/startbox";
@@ -173,7 +174,7 @@ export default class QuestlogPlugin extends Plugin {
     if (this.timer.isRunningFor(task)) await this.timer.stop();
     await this.store.setDone(task, true);
     const next = this.store.dayTasks(this.today()).find((x) => x !== task);
-    new Notice(next ? t("notice.doneNext", { task: task.text, next: next.text }) : t("notice.done", { task: task.text }));
+    undoNotice(next ? t("notice.doneNext", { task: task.text, next: next.text }) : t("notice.done", { task: task.text }), () => this.store.setDone(task, false));
   }
 
   async openView(tab?: TabId): Promise<void> {
@@ -331,10 +332,3 @@ export default class QuestlogPlugin extends Plugin {
   }
 }
 
-/** Elapsed time, or with a time box the remaining time ("+" once it is over). */
-function clockText(start: number, boxMin: number): string {
-  const elapsed = Date.now() - start;
-  if (!boxMin) return fmtElapsed(elapsed);
-  const left = boxMin * 60_000 - elapsed;
-  return left >= 0 ? fmtElapsed(left + 999) : `+${fmtElapsed(-left)}`;
-}

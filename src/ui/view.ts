@@ -91,6 +91,8 @@ export class QuestlogView extends ItemView {
   private closed = false;
   state: UiState;
   width: Width = "wide";
+  /** Set by a width change: the next render starts the boards at today instead of keeping their scroll. */
+  private reseedBoards = false;
 
   constructor(leaf: WorkspaceLeaf, private plugin: QuestlogPlugin) {
     super(leaf);
@@ -189,7 +191,9 @@ export class QuestlogView extends ItemView {
   }
 
   onResize(): void {
-    if (this.updateWidth()) this.render();
+    if (!this.updateWidth()) return;
+    this.reseedBoards = true;
+    this.render();
   }
 
   /** Set the width class from the pane width; returns true when it changed. */
@@ -271,7 +275,13 @@ export class QuestlogView extends ItemView {
     const focused = this.contentEl.doc.activeElement;
     const addKey = focused?.instanceOf(HTMLInputElement) && this.contentEl.contains(focused) ? focused.dataset.addKey : undefined;
     const addValue = addKey && focused?.instanceOf(HTMLInputElement) ? focused.value : "";
-    const boards = Array.from(this.bodyEl.querySelectorAll<HTMLElement>("[data-scroll-key]")).map((el) => [el.dataset.scrollKey, el.scrollLeft] as const);
+    // Keyboard focus survives the re-render: the same control (by tag, stable classes and label) gets it back.
+    const refocus = !addKey && focused?.instanceOf(HTMLElement) && this.contentEl.contains(focused) && focused !== this.contentEl ? focusSignature(this.contentEl, focused) : null;
+    // A new pane width starts the boards at their marked child (today) again; the old position belongs to the old width.
+    const boards = this.reseedBoards
+      ? []
+      : Array.from(this.bodyEl.querySelectorAll<HTMLElement>("[data-scroll-key]")).map((el) => [el.dataset.scrollKey, el.scrollLeft] as const);
+    this.reseedBoards = false;
     const reviewDue =
       isOn(settings, "review") && new Date().getDay() === settings.reviewDay && this.plugin.store.reviewMissing(isoDay(new Date()));
 
@@ -319,6 +329,10 @@ export class QuestlogView extends ItemView {
       const start = el.querySelector<HTMLElement>(":scope > .is-scroll-start");
       if (start && el.scrollWidth > el.clientWidth) el.scrollLeft += start.getBoundingClientRect().left - el.getBoundingClientRect().left;
     }
+    if (refocus) {
+      const same = Array.from(this.contentEl.querySelectorAll<HTMLElement>(refocus.tag)).filter((el) => focusKey(el) === refocus.key);
+      (same[refocus.index] ?? same[0])?.focus({ preventScroll: true });
+    }
     if (addKey) {
       const input = Array.from(this.bodyEl.querySelectorAll<HTMLInputElement>("input[data-add-key]")).find((i) => i.dataset.addKey === addKey);
       if (input) {
@@ -327,4 +341,17 @@ export class QuestlogView extends ItemView {
       }
     }
   }
+}
+
+/** What identifies a focused control across a re-render: its tag, its classes without state (is-*), its label. */
+function focusKey(x: Element): string {
+  const cls = Array.from(x.classList).filter((c) => !c.startsWith("is-")).sort().join(".");
+  return `${x.tagName}|${cls}|${x.getAttribute("aria-label") ?? x.textContent ?? ""}`;
+}
+
+/** The focused control's key and its place among controls with the same key, to find it again after a render. */
+function focusSignature(root: HTMLElement, el: HTMLElement): { tag: string; key: string; index: number } {
+  const key = focusKey(el);
+  const same = Array.from(root.querySelectorAll(el.tagName)).filter((x) => focusKey(x) === key);
+  return { tag: el.tagName, key, index: Math.max(0, same.indexOf(el)) };
 }

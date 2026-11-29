@@ -10,22 +10,11 @@ import { isOn, weeklyTargetHours } from "../../settings";
 import { fmtDate, t } from "../../i18n";
 import type { Ctx } from "../ctx";
 import { QuestModal } from "../modals";
-import { addTaskField, bar, button, dropTarget, empty, pageHead, playButton, questIcon, questName, sectionHead, taskRow } from "../components";
+import { addTaskField, bar, button, dropTarget, empty, headStat, keyToggle, pageHead, playButton, questIcon, questName, sectionHead, taskRow } from "../components";
 import { renderTimeline } from "../timeline";
 import { compassLine, stageLabel } from "../stagepath";
 import { weekDotsView } from "../dots";
 import { renderRitualSlot } from "../ritual";
-
-/** Enter and Space act like a click on a `role="button"` element. */
-function keyToggle(el: HTMLElement, toggle: () => void): void {
-  el.onkeydown = (e) => {
-    if (e.target !== el) return;
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      toggle();
-    }
-  };
-}
 
 function toggler(ctx: Ctx, key: string): () => void {
   return () => {
@@ -195,10 +184,4 @@ function questCard(parent: HTMLElement, ctx: Ctx, q: Quest, todayTasks: Task[], 
   }
   if (open) for (const x of rest) taskRow(body, ctx, x, { showQuest: false, day: today, hint: hint(x) });
   dropTarget(c, ctx, today);
-}
-
-function headStat(parent: HTMLElement, value: string, label: string): void {
-  const s = parent.createDiv({ cls: "ql-headstat" });
-  s.createSpan({ cls: "ql-headstat-value ql-mono", text: value });
-  s.createSpan({ cls: "ql-headstat-label", text: label });
 }
