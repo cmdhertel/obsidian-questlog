@@ -47,7 +47,7 @@ export interface PlayOpts {
 
 /** Name of the work a target stands for, used in the button's label. */
 function targetName(target: ContinueTarget): string {
-  return target.kind === "task" ? target.task.text : target.kind === "quest" ? questName(target.quest) : "";
+  return target.kind === "task" ? target.task.text : target.kind === "habit" ? target.habit.name : target.kind === "quest" ? questName(target.quest) : "";
 }
 
 /**
@@ -264,7 +264,7 @@ export function timerBar(parent: HTMLElement, ctx: Ctx): void {
   if (title !== qname) txt.createSpan({ cls: "ql-muted", text: ` · ${qname}` });
   el.onclick = () => ctx.view.showTab("focus");
   iconButton(el, "pause", t("timer.pause"), act(() => ctx.plugin.timer.stop()));
-  if (c.taskId) iconButton(el, "check", t("task.complete"), act(() => ctx.plugin.completeCurrent()));
+  if (c.taskId || c.habitId) iconButton(el, "check", c.habitId ? t("habit.completeToday") : t("task.complete"), act(() => ctx.plugin.completeCurrent()));
 }
 
 // ---------------------------------------------------------------- tasks

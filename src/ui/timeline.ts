@@ -1,5 +1,6 @@
 // Time grid for one or more days, filled from logged sessions plus the running timer.
 // Used by Calendar (week or single day) and the Home sidebar (today).
+import { setIcon } from "obsidian";
 import { fmtClock, fmtDuration, fmtHours, isoDay, minutesOfDay, parseDay } from "../data/dates";
 import { findGaps, gapSuggestions, hasFreeStretch, runningSpan, type Gap, type GapItem } from "../data/gaps";
 import type QuestlogPlugin from "../main";
@@ -89,6 +90,7 @@ export function renderTimeline(el: HTMLElement, ctx: Ctx, days: string[], opts: 
       const live: Session = {
         day, start, end: Math.max(start + 1, now),
         taskText: running.taskText, quest: running.quest, taskId: running.taskId, note: "", line: -1,
+        ...(running.habitId ? { habitId: running.habitId } : {}),
       };
       block(col, ctx, live, y(live.start), y(live.end), 0, 1, () => ctx.view.showTab("focus"), false).addClass("is-live");
     }
@@ -108,11 +110,14 @@ function block(col: HTMLElement, ctx: Ctx, s: Session, top: number, bottom: numb
   b.style.height = `${height}px`;
   b.style.left = `calc(${(lane / lanes) * 100}% + 2px)`;
   b.style.width = `calc(${100 / lanes}% - 4px)`;
-  const title = workTitle(s.taskText, name);
+  const title = sessionTitle(ctx, s, name);
+  if (s.habitId) b.addClass("is-habit");
   // Without a task the title is already the quest name: show it once.
   const where = title === name ? "" : ` · ${name}`;
   b.setAttr("aria-label", `${fmtClock(s.start)}–${fmtClock(s.end)} · ${title}${where} (${fmtDuration(dur(s))})${s.note ? `\n${s.note}` : ""}`);
-  b.createDiv({ cls: "ql-cal-block-title", text: title });
+  const head = b.createDiv({ cls: "ql-cal-block-title" });
+  if (s.habitId) setIcon(head.createSpan({ cls: "ql-cal-habit-icon", attr: { "aria-hidden": "true" } }), "repeat");
+  head.appendText(title);
   if (bottom - top > 30) b.createDiv({ cls: "ql-cal-block-meta", text: `${fmtClock(s.start)}–${fmtClock(s.end)}${where}` });
   // Short blocks get no icon (the edit dialog has "Continue this work"); narrow lanes hide it in CSS.
   if (canPlay && height >= 40) {
@@ -210,4 +215,10 @@ export function gapSuggestionsFor(ctx: Ctx, day: string): GapItem[] {
     planned: list(day < ctx.today ? store.plannedOn(day) : store.dayTasks(day, ctx.today)),
     last: last ? { quest: last.quest, taskId: last.taskId, taskText: last.taskText } : undefined,
   });
+}
+
+/** A session's title: the habit's current name for a habit session (it may have been renamed), else the task text or quest. */
+export function sessionTitle(ctx: Ctx, s: Session, questLabel: string): string {
+  const habit = s.habitId ? ctx.store.habit(s.habitId)?.habit : undefined;
+  return habit?.name ?? workTitle(s.taskText, questLabel);
 }

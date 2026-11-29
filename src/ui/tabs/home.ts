@@ -15,6 +15,8 @@ import { renderTimeline } from "../timeline";
 import { compassLine, stageLabel } from "../stagepath";
 import { weekDotsView } from "../dots";
 import { renderRitualSlot } from "../ritual";
+import { renderHabitsCompact } from "../habits";
+import type { HabitFacts } from "../../data/habits";
 
 function toggler(ctx: Ctx, key: string): () => void {
   return () => {
@@ -60,10 +62,11 @@ export function renderHome(el: HTMLElement, ctx: Ctx): void {
   } else {
     const allSessions = store.allSessions();
     const cards = main.createDiv({ cls: "ql-hcards" });
+    const facts = active.some((q) => q.habits.length) ? store.habitFacts() : null;
     for (const q of active) {
       const mine = allSessions.filter((s) => s.quest === q.name);
       const weekMin = totalMinutes(weekSessions.filter((s) => s.quest === q.name));
-      questCard(cards, ctx, q, planned.filter((x) => x.questPath === q.path), weekMin, mine, hint);
+      questCard(cards, ctx, q, planned.filter((x) => x.questPath === q.path), weekMin, mine, hint, facts);
     }
     const add = main.createDiv({ cls: "ql-home-add" });
     addTaskField(add, ctx, { quests: active, day: today, positions: true, stateKey: "home-quest", placeholder: t("home.addQuestTask") });
@@ -132,7 +135,16 @@ export function renderHome(el: HTMLElement, ctx: Ctx): void {
  * One active quest: name, play, stage, week hours, compass and dots, then the next step. Tapping the
  * summary unfolds the rest of today's tasks of the quest (`home-card:<path>`).
  */
-function questCard(parent: HTMLElement, ctx: Ctx, q: Quest, todayTasks: Task[], weekMin: number, sessions: Session[], hint: (x: Task) => string | undefined): void {
+function questCard(
+  parent: HTMLElement,
+  ctx: Ctx,
+  q: Quest,
+  todayTasks: Task[],
+  weekMin: number,
+  sessions: Session[],
+  hint: (x: Task) => string | undefined,
+  facts: HabitFacts | null,
+): void {
   const { store, state, today, plugin } = ctx;
   const key = `home-card:${q.path}`;
   const open = state.expanded.has(key);
@@ -183,5 +195,6 @@ function questCard(parent: HTMLElement, ctx: Ctx, q: Quest, todayTasks: Task[], 
     playButton(none, ctx, { kind: "quest", quest: q }, { text: true, running: plugin.timer.isRunningForQuest(q.name) });
   }
   if (open) for (const x of rest) taskRow(body, ctx, x, { showQuest: false, day: today, hint: hint(x) });
+  if (facts) renderHabitsCompact(c, ctx, q, facts);
   dropTarget(c, ctx, today);
 }

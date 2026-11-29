@@ -8,6 +8,7 @@ import { OTHER_COLOR } from "../../data/store";
 import { isOn, weeklyQuestions, weeklyTargetHours } from "../../settings";
 import { fmtDate, t, weekdayShort } from "../../i18n";
 import type { Ctx } from "../ctx";
+import { renderHabitReview } from "../habits";
 import { bar, button, dot, empty, iconButton, pageHead, questName, sectionHead, statCard } from "../components";
 import { doneList, questions, splitCard, summaryOf } from "./review-shared";
 import { periodSwitch, renderPeriod } from "./review-periods";
@@ -139,6 +140,8 @@ export function renderWeek(el: HTMLElement, ctx: Ctx): void {
     line.style.bottom = `${((target * 60) / tmax) * 100}%`;
     line.createSpan({ cls: "ql-trend-target-label ql-mono", text: `${target}h` });
   }
+
+  renderHabitReview(el, ctx, { from: days[0]!, to: days[6]! }, { from: addDays(days[0]!, -7), to: addDays(days[0]!, -1) });
 
   // Done list
   doneList(el, ctx, days, done, t("review.doneEmpty"));

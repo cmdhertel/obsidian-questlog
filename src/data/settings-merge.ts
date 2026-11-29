@@ -26,10 +26,9 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 
 function validLastWork(v: unknown): LastWork | null {
   if (!isRecord(v)) return null;
-  const { taskId, taskText, quest } = v;
-  return typeof taskId === "string" && typeof taskText === "string" && typeof quest === "string"
-    ? { taskId, taskText, quest }
-    : null;
+  const { taskId, taskText, quest, habitId } = v;
+  if (typeof taskId !== "string" || typeof taskText !== "string" || typeof quest !== "string") return null;
+  return typeof habitId === "string" && habitId ? { taskId, taskText, quest, habitId } : { taskId, taskText, quest };
 }
 
 /**

@@ -1,14 +1,14 @@
 // Calendar: a week grid or a single day, filled from the focus timer. Click empty space to add time, a block to edit it.
 // The Day / Week switch is remembered; "auto" shows one day on narrow panes and the week elsewhere.
+import { setIcon } from "obsidian";
 import { addDays, fmtClock, fmtDuration, fmtHours, isoWeek, minutesOfDay, parseDay, weekDays } from "../../data/dates";
 import { dur, totalMinutes } from "../../data/stats";
-import { workTitle } from "../../data/timerlog";
 import { weeklyTargetHours } from "../../settings";
 import { fmtDate, t } from "../../i18n";
 import type { Ctx } from "../ctx";
 import { SessionModal } from "../modals";
 import { button, dot, empty, iconButton, pageHead, questName, sectionHead, segmented } from "../components";
-import { renderTimeline } from "../timeline";
+import { renderTimeline, sessionTitle } from "../timeline";
 
 export type CalendarView = "day" | "week";
 
@@ -124,13 +124,15 @@ function dayList(el: HTMLElement, ctx: Ctx, day: string): void {
   for (const s of sessions) {
     const q = store.quest(s.quest);
     const name = questName(q, s.quest);
-    const title = workTitle(s.taskText, name);
+    const title = sessionTitle(ctx, s, name);
     const li = ul.createEl("li");
     const b = li.createEl("button", { cls: "ql-cal-session" });
     b.style.setProperty("--ql-color", q?.color ?? "var(--text-faint)");
     b.createSpan({ cls: "ql-cal-session-time ql-mono", text: `${fmtClock(s.start)}–${fmtClock(s.end)}` });
     const main = b.createSpan({ cls: "ql-cal-session-main" });
-    main.createSpan({ cls: "ql-cal-session-title", text: title });
+    const tt = main.createSpan({ cls: "ql-cal-session-title" });
+    if (s.habitId) setIcon(tt.createSpan({ cls: "ql-cal-habit-icon", attr: { "aria-hidden": "true" } }), "repeat");
+    tt.appendText(title);
     if (title !== name) {
       const qs = main.createSpan({ cls: "ql-task-quest" });
       dot(qs, q?.color ?? "var(--text-faint)");

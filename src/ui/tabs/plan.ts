@@ -11,6 +11,8 @@ import type { Session, Task } from "../../data/model";
 import { weeklyTargetHours } from "../../settings";
 import { fmtDate, t, weekdayShort } from "../../i18n";
 import type { Ctx } from "../ctx";
+import { renderPlanDayHabits, renderWeekGoals } from "../habits";
+import type { HabitFacts } from "../../data/habits";
 import { addTaskField, button, dot, dropTarget, empty, iconButton, pageHead, questIcon, questName, revealClampButtons, segmented, taskRow } from "../components";
 
 /** Narrow panes fold a long backlog so the days stay close. */
@@ -71,9 +73,12 @@ export function renderPlan(el: HTMLElement, ctx: Ctx): void {
     ctx.rerender();
   });
 
+  const facts = store.quests.some((q) => q.habits.length) ? store.habitFacts() : null;
+  if (facts) renderWeekGoals(el, ctx, days[0]!, facts);
+
   if (single) {
     el.addClass("is-day");
-    renderDay(el, ctx, days, sessions);
+    renderDay(el, ctx, days, sessions, facts);
     return;
   }
 
@@ -90,14 +95,14 @@ export function renderPlan(el: HTMLElement, ctx: Ctx): void {
   }
 
   backlogColumn(board, ctx, today);
-  for (const day of days) dayColumn(board, ctx, day, sessions, true);
+  for (const day of days) dayColumn(board, ctx, day, sessions, true, facts);
 }
 
 /**
  * Day view: a strip with the seven days of the week (each a drop target), then the backlog right beside the
  * chosen day, so planning a task is a short drag or one click on its sun button.
  */
-function renderDay(el: HTMLElement, ctx: Ctx, week: string[], sessions: Session[]): void {
+function renderDay(el: HTMLElement, ctx: Ctx, week: string[], sessions: Session[], facts: HabitFacts | null): void {
   const { store, state, today } = ctx;
   const strip = el.createDiv({ cls: "ql-cal-strip ql-plan-strip", attr: { role: "group", "aria-label": t("common.week") } });
   for (const day of week) {
@@ -125,11 +130,11 @@ function renderDay(el: HTMLElement, ctx: Ctx, week: string[], sessions: Session[
   const board = el.createDiv({ cls: "ql-dayboard" });
   // A past day takes no new tasks, so its backlog buttons plan for today.
   backlogColumn(board, ctx, state.planDay < today ? today : state.planDay);
-  dayColumn(board, ctx, state.planDay, sessions, false);
+  dayColumn(board, ctx, state.planDay, sessions, false, facts);
 }
 
 /** One day: head with the logged time, open tasks (or carried ones on today), done tasks, add field. */
-function dayColumn(board: HTMLElement, ctx: Ctx, day: string, sessions: Session[], compact: boolean): void {
+function dayColumn(board: HTMLElement, ctx: Ctx, day: string, sessions: Session[], compact: boolean, facts: HabitFacts | null): void {
   const { store, today } = ctx;
   const past = day < today;
   const col = board.createDiv({
@@ -156,6 +161,7 @@ function dayColumn(board: HTMLElement, ctx: Ctx, day: string, sessions: Session[
   for (const x of done) taskRow(list, ctx, x, { showQuest: true, compact, expandable: compact });
   // A past day with nothing on it stays quiet: a muted line, no icon, so a row of them does not read as a wall of empties.
   if (!open.length && !done.length) empty(list, past ? t("plan.pastEmpty") : t("plan.dayEmpty"), past ? null : "sun");
+  if (facts) renderPlanDayHabits(col, ctx, day, facts);
   if (!past) addTaskField(col, ctx, { quests: store.workable(), defaultQuest: store.other, day, stateKey: `plan-${day}` });
 }
 

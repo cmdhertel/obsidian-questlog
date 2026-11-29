@@ -1,3 +1,4 @@
+import { isLive, type Habit } from "./habits";
 import type { LastWork, Quest, Session, Task } from "./model";
 
 /** Small view of the store, passed in so this module stays pure. */
@@ -10,11 +11,14 @@ export interface WorkLookup {
   questOf(task: Task): Quest | undefined;
   /** Active quest or Other. */
   isWorkable(quest: Quest): boolean;
+  /** Habit by id with its quest; undefined if gone. */
+  habit?(id: string): { habit: Habit; quest: Quest } | undefined;
 }
 
 export type ContinueTarget =
   | { kind: "task"; task: Task; quest: Quest }
   | { kind: "quest"; quest: Quest }
+  | { kind: "habit"; habit: Habit; quest: Quest }
   | { kind: "none" };
 
 const NONE: ContinueTarget = { kind: "none" };
@@ -32,13 +36,19 @@ function byId(id: string, lookup: WorkLookup): ContinueTarget | null {
   return quest && lookup.isWorkable(quest) ? { kind: "task", task, quest } : null;
 }
 
+/** A habit found by id that still runs, in a quest that can be worked on. */
+function byHabit(id: string | undefined, lookup: WorkLookup): ContinueTarget | null {
+  const hit = id ? lookup.habit?.(id) : undefined;
+  return hit && isLive(hit.habit) && lookup.isWorkable(hit.quest) ? { kind: "habit", habit: hit.habit, quest: hit.quest } : null;
+}
+
 /**
  * What "Continue last work" should start: the open task (live text and quest, by id), else the
  * stored quest without a task if workable, else "none" (callers open the Start box).
  */
 export function resolveContinue(last: LastWork | null | undefined, lookup: WorkLookup): ContinueTarget {
   if (!last) return NONE;
-  return byId(last.taskId, lookup) ?? questOnly(last.quest, lookup);
+  return byHabit(last.habitId, lookup) ?? byId(last.taskId, lookup) ?? questOnly(last.quest, lookup);
 }
 
 /**
@@ -46,6 +56,7 @@ export function resolveContinue(last: LastWork | null | undefined, lookup: WorkL
  * match an open task of the same quest by exact text; otherwise the quest alone, if workable.
  */
 export function resolveContinueSession(session: Session, lookup: WorkLookup): ContinueTarget {
+  if (session.habitId) return byHabit(session.habitId, lookup) ?? questOnly(session.quest, lookup);
   if (session.taskId) return byId(session.taskId, lookup) ?? questOnly(session.quest, lookup);
   const quest = lookup.quest(session.quest);
   if (!quest || !lookup.isWorkable(quest)) return NONE;

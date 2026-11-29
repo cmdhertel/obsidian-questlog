@@ -37,7 +37,7 @@ Questlog is a full goal system, but you only see the parts you use. **Settings �
 | Preset | What you see |
 | --- | --- |
 | **Light** | Home, Focus and Calendar. No rituals, no hour targets. |
-| **Standard** | Light plus Plan, the weekly review, hour targets and the four rituals. The default for new installs. |
+| **Standard** | Light plus Plan, the weekly review, hour targets, habits and the four rituals. The default for new installs. |
 | **Full** | Everything: also the longer reviews (month, quarter, year), stages and the story of a quest, and the vision and *why*. |
 
 | Module | Switches |
@@ -48,12 +48,13 @@ Questlog is a full goal system, but you only see the parts you use. **Settings �
 | **Longer reviews** | Month, quarter and year in the Review tab. Needs Review. |
 | **Hour targets** | Weekly hours per quest, progress bars, the week dots and the quest check-in's *shrink*. |
 | **Stages and story** | Stages, the compass, the stage path and the story of a quest. With stages off, a quest lists all its open tasks. |
+| **Habits** | Habits inside quests, on Home, in Plan, Focus and Calendar, and the habit consistency in Review. |
 | **Vision and why** | The vision on Home and in the quarter review, and each quest's *why*. |
 | **Ritual: …** | One switch per ritual (start the day, close the day, plan the week, quest check-in). The commands keep working. |
 
-Home, Focus, the timer, the done list, quests and *Other* are always there. Switching a module off only hides it: your notes, stages, hours and reviews stay as they are and come back when you switch it on again. After updating from an earlier version, everything stays on.
+Home, Focus, the timer, the done list, quests and *Other* are always there. Switching a module off only hides it: your notes, stages, hours, habits and reviews stay as they are and come back when you switch it on again. After updating from an earlier version, everything stays on.
 
-Some things also stay hidden until you use them, whatever the switches say: the vision line while the vision is empty, the week dots and the check-in for a quest without an hour target, and the stage path for a quest without stages.
+Some things also stay hidden until you use them, whatever the switches say: the vision line while the vision is empty, the week dots and the check-in for a quest without an hour target, the stage path for a quest without stages, and the habit section of a quest without habits.
 
 ## Privacy
 
@@ -95,6 +96,21 @@ Four short routines live on Home (each can be switched off under **Settings → 
 | **Quest check-in** | When an active quest with an hour target has had no time for a few full weeks (setting, default 3) | Keep, pause, shrink the weekly hours, or finish the quest, with an optional note. |
 
 Each ritual is also a command, so you can open it at any time. **Not now** hides the line for the rest of the day (for the week planning: the week).
+
+## Habits
+
+A habit is something you do again and again for a quest: journal every day, read three days a week, run on Monday and Thursday. Habits sit next to the tasks of a quest, not among them, so they never fill up your plan or your done list.
+
+- **Create** one from the quest's **⋯** menu (**New habit**) or the **+** of its *Habits* section. A name is enough.
+- **How often**: every day, on chosen weekdays, or flexibly *N days a week* (weeks start on Monday).
+- **Tracking**: *done or not*, or *time* with a daily target in minutes. A time habit is met when the day's tracked minutes reach the target, or when you mark it done.
+- **Today**: tick it off, undo it, or skip a day you planned to rest. In **⋯**: log time, edit a past day, pause, resume, archive or restore. Days in the future cannot be marked.
+- **Focus**: the ▶ next to a habit starts the timer on it. Its time lands in the quest like any session and counts once, in the calendar and in the hours. Stopping the timer never marks the habit done; only you do.
+- **Where it shows**: the quest page has a *Habits* section; the quest cards on Home show today's habits; Plan shows each day's habits and the weekly goals of flexible habits above the board; Calendar marks habit sessions with ↻; Review has **Habit consistency** in the week, month, quarter and year.
+
+**Consistency** is the days you did out of the days a habit asked for, never more than 100 %. A flexible habit counts per week (3 days a week asks for 3 days, a fourth day adds nothing). A skipped day was asked for and not done; that is all it means. Days while the habit or its quest was paused, before it started, or after it was archived ask for nothing. The current week counts only the days that are over, and today once you have marked it. Changing how often or the target applies from that day on; earlier days keep the rule they had.
+
+Nothing is counted against you: there are no streaks to lose and no reminders. Opening a quest or a tab never writes to a note.
 
 ## Commands
 
@@ -217,6 +233,53 @@ plan_hours:
 - **Month** lists the stages reached that month and shows last month's hours next to each quest. Its questions can be changed under **Settings → Monthly questions**, like the weekly ones.
 - **Quarter** adds a vision check and a decision per quest: keep, pause or resume, finish, and the weekly hours. **Apply changes** writes them to the quest notes; the reflection is saved separately.
 - **Year** shows each quest's year in one line with a link to its story, the biggest shifts between quarters, and your weekly answers to one question, grouped by month.
+
+**Habits** — the habits of a quest live in its note, under `## Habits`, one `###` block per habit with `- Key: value` lines. They are not checkboxes, so no other plugin reads them as tasks. Lines Questlog does not know (your own notes) stay where they are.
+
+```markdown
+## Habits
+
+### Journaling
+- ID: h-k3j9x2
+- Frequency: daily
+- Tracking: duration
+- Target minutes: 10
+- Status: active
+- Start date: 2026-11-01
+- Created: 2026-11-01
+- Description: Ten minutes before bed
+- Paused: 2026-11-10 – 2026-11-14
+- Until 2026-11-15: daily · binary
+
+### Reading
+- ID: h-p4m8q1
+- Frequency: weekly
+- Target days: 3
+- Tracking: binary
+- Status: active
+- Start date: 2026-11-01
+
+### Long run
+- ID: h-r2d7w5
+- Frequency: weekdays
+- Weekdays: Mon, Thu
+- Tracking: binary
+- Status: paused
+- Paused: 2026-11-20 –
+```
+
+`Frequency` is `daily`, `weekdays` or `weekly`; `Tracking` is `binary` or `duration`; `Status` is `active`, `paused` or `archived` (with `- Archived: <day>`). `Paused:` lines keep each pause (an open end means it still runs). `Until <day>:` lines keep earlier rules, so changing a habit does not rewrite the past. The headings and keys are read in English and German alike. A block you write by hand needs only the `###` name; without an `ID` it gets one from the name, written into the note the first time Questlog changes that habit. A quest paused or finished while it has habits keeps the span in its frontmatter as `inactive`, so its habits ask for nothing in that time even after the quest is active again.
+
+What you did lands in the day note, one line per habit under `## Habit Log`: the habit id, `completed` or `skipped`, and the name for reading. Undoing removes the line. Time comes from the sessions: a habit session carries the habit id instead of a task id.
+
+```markdown
+## Habit Log
+- h-p4m8q1 | completed | Reading
+- h-r2d7w5 | skipped | Long run
+
+## Sessions
+- 07:10–07:24 Journaling · [[Write the book]] 🆔 h-k3j9x2
+```
 
 **Check-ins** — a quest check-in appends one line to a `## Check-ins` section of the quest note and sets `checked_in` in its frontmatter. Pause and finish change `status`, shrink changes `weekly_hours`.
 

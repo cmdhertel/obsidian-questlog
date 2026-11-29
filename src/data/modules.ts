@@ -9,6 +9,7 @@ export const MODULES = [
   "hours",
   "stages",
   "vision",
+  "habits",
   "ritualStart",
   "ritualClose",
   "ritualWeek",
@@ -25,7 +26,7 @@ const all = (on: boolean): Modules => Object.fromEntries(MODULES.map((m) => [m, 
 export const PRESETS: Record<Preset, Modules> = {
   /** Home, Focus and Calendar. */
   light: { ...all(false), calendar: true },
-  /** Light plus Plan, the weekly review, hour targets and the rituals. */
+  /** Light plus Plan, the weekly review, hour targets, habits and the rituals. */
   standard: {
     ...all(true),
     longReviews: false,

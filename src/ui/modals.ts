@@ -1,6 +1,7 @@
 import { App, FuzzySuggestModal, Modal, Notice, Setting, setIcon, setTooltip } from "obsidian";
 import type QuestlogPlugin from "../main";
 import type { Quest, Session, Span, Task } from "../data/model";
+import type { Habit } from "../data/habits";
 import type { GapItem } from "../data/gaps";
 import { fmtClock, isoDay, minutesOfDay, parseClock } from "../data/dates";
 import { clampToday, midnightOf, minuteToMs, type StartClamp } from "../data/startearlier";
@@ -220,7 +221,7 @@ export class QuestModal extends Modal {
 export class SessionModal extends Modal {
   constructor(
     private plugin: QuestlogPlugin,
-    private init: { day: string; start: number; end: number; quest?: string; taskId?: string; taskText?: string; suggestions?: GapItem[]; breakSpan?: Span },
+    private init: { day: string; start: number; end: number; quest?: string; taskId?: string; taskText?: string; habitId?: string; suggestions?: GapItem[]; breakSpan?: Span },
     private existing?: Session,
   ) {
     super(plugin.app);
@@ -237,8 +238,11 @@ export class SessionModal extends Modal {
       quest: this.init.quest && store.quest(this.init.quest) ? this.init.quest : quests[0]!.name,
       taskId: this.init.taskId ?? "",
       taskText: this.init.taskText ?? "",
+      // A habit session keeps its habit; in the task list it is one more choice of its quest ("habit:<id>").
+      habitId: this.init.habitId ?? this.existing?.habitId ?? "",
       note: this.existing?.note ?? "",
     };
+    const habitsOn = moduleOn(this.plugin.settings.modules, "habits");
     const chips = this.init.suggestions?.filter((x) => quests.some((q) => q.name === x.quest)) ?? [];
     let pickQuest: ((q: string) => void) | undefined;
     if (chips.length) {
@@ -253,6 +257,7 @@ export class SessionModal extends Modal {
           v.quest = c.quest;
           v.taskId = c.taskId;
           v.taskText = c.taskText;
+          v.habitId = "";
           pickQuest?.(c.quest);
           fillTasks();
         };
@@ -277,11 +282,15 @@ export class SessionModal extends Modal {
         d.addOption("", t("session.noTask"));
         const tasks = (q?.tasks ?? []).filter((x) => !x.done || x.id === v.taskId);
         for (const task of tasks) d.addOption(task.id || `line:${task.line}`, task.text);
+        const habits = (q?.habits ?? []).filter((h) => h.id === v.habitId || (habitsOn && h.valid && h.status === "active"));
+        for (const h of habits) d.addOption(`habit:${h.id}`, t("habit.option", { habit: h.name }));
         const match = tasks.find((x) => x.id && x.id === v.taskId);
-        d.setValue(match ? match.id : "");
+        d.setValue(v.habitId && habits.some((h) => h.id === v.habitId) ? `habit:${v.habitId}` : match ? match.id : "");
         d.onChange((s) => {
-          v.taskId = s;
-          v.taskText = tasks.find((x) => (x.id || `line:${x.line}`) === s)?.text ?? "";
+          const habit = s.startsWith("habit:") ? habits.find((h) => `habit:${h.id}` === s) : undefined;
+          v.habitId = habit?.id ?? "";
+          v.taskId = habit ? "" : s;
+          v.taskText = habit?.name ?? tasks.find((x) => (x.id || `line:${x.line}`) === s)?.text ?? "";
         });
       });
       this.contentEl.insertBefore(taskSetting.settingEl, buttons.settingEl);
@@ -295,6 +304,7 @@ export class SessionModal extends Modal {
         v.quest = s;
         v.taskId = "";
         v.taskText = "";
+        v.habitId = "";
         fillTasks();
       });
     });
@@ -353,7 +363,7 @@ export class SessionModal extends Modal {
             taskId = task ? await store.ensureId(task) : "";
           }
           if (!taskText) taskText = this.init.taskText || (store.quest(v.quest)?.kind === "other" ? t("other.name") : v.quest);
-          const s = { day: v.day, start, end, quest: v.quest, taskId, taskText, note: v.note.trim() };
+          const s = { day: v.day, start, end, quest: v.quest, taskId, taskText, note: v.note.trim(), ...(v.habitId ? { habitId: v.habitId } : {}) };
           try {
             if (this.existing) await store.updateSession(this.existing, s);
             else await store.addSession(s);
@@ -445,23 +455,35 @@ export class StartTimeModal extends Modal {
 }
 
 /** Fuzzy picker over all open tasks of active quests. */
-export class TaskSuggestModal extends FuzzySuggestModal<Task> {
-  constructor(private plugin: QuestlogPlugin, private onPick: (task: Task) => void) {
+/** A habit offered in the task picker, with its quest. */
+export interface HabitPick {
+  habit: Habit;
+  quest: Quest;
+}
+
+/** Pick an open task (today's first); with `onHabit`, the live habits of workable quests are offered too. */
+export class TaskSuggestModal extends FuzzySuggestModal<Task | HabitPick> {
+  constructor(private plugin: QuestlogPlugin, private onPick: (task: Task) => void, private onHabit?: (pick: HabitPick) => void) {
     super(plugin.app);
     this.setPlaceholder(t("pick.placeholder"));
   }
-  getItems(): Task[] {
+  getItems(): (Task | HabitPick)[] {
     const store = this.plugin.store;
     const today = store.dayTasks(isoDay(new Date()));
     const rest = store.workable().flatMap((q) => q.tasks.filter((x) => !x.done && !today.includes(x)));
-    return [...today, ...rest];
+    const habits = this.onHabit && moduleOn(this.plugin.settings.modules, "habits")
+      ? store.habits().filter((x) => x.habit.valid && x.habit.status === "active" && store.isWorkable(x.quest))
+      : [];
+    return [...today, ...habits, ...rest];
   }
-  getItemText(task: Task): string {
-    const q = this.plugin.store.questOf(task);
-    return `${task.text} · ${q?.kind === "other" ? t("other.name") : q?.name ?? ""}`;
+  getItemText(item: Task | HabitPick): string {
+    if ("habit" in item) return `${t("habit.option", { habit: item.habit.name })} · ${item.quest.name}`;
+    const q = this.plugin.store.questOf(item);
+    return `${item.text} · ${q?.kind === "other" ? t("other.name") : q?.name ?? ""}`;
   }
-  onChooseItem(task: Task): void {
-    this.onPick(task);
+  onChooseItem(item: Task | HabitPick): void {
+    if ("habit" in item) this.onHabit?.(item);
+    else this.onPick(item);
   }
 }
 

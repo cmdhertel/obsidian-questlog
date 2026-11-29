@@ -6,6 +6,7 @@ import { clockText, isoDay } from "./data/dates";
 import { ActivityCounter, nudgeDue } from "./data/nudge";
 import { DEFAULT_SETTINGS, QuestlogSettingTab, mergeSettings, tabOn, type QuestlogSettings, type TabId } from "./settings";
 import { Timer } from "./timer";
+import type { Habit } from "./data/habits";
 import { workTitle } from "./data/timerlog";
 import { act, questName } from "./ui/components";
 import { undoNotice } from "./ui/undo";
@@ -160,13 +161,23 @@ export default class QuestlogPlugin extends Plugin {
     return isoDay(new Date());
   }
 
-  /** Stop the timer, mark the running task done, and announce the next one. */
+  /** Stop the timer, mark the running task (or habit, for today) done, and announce the next one. */
   async completeCurrent(): Promise<void> {
     const c = this.settings.timer;
     if (!c) return;
-    const task = this.store.task(c.taskId);
+    const habit = c.habitId ? this.store.habit(c.habitId)?.habit : undefined;
+    const task = c.taskId ? this.store.task(c.taskId) : undefined;
     await this.timer.stop();
-    if (task) await this.complete(task);
+    if (habit) await this.completeHabit(habit);
+    else if (task) await this.complete(task);
+  }
+
+  /** Mark a habit done for a day (today by default), with an Undo that puts back what was there. */
+  async completeHabit(habit: Habit, day = this.today()): Promise<void> {
+    const before = this.store.days.get(day)?.habitLog[habit.id] ?? null;
+    if (before === "completed") return;
+    await this.store.markHabit(habit, day, "completed");
+    undoNotice(t("habit.doneNotice", { habit: habit.name }), () => this.store.markHabit(habit, day, before));
   }
 
   /** Mark a task done and point to what comes next in today's plan. */

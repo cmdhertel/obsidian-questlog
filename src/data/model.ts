@@ -1,3 +1,4 @@
+import type { DayRange, Habit, HabitMark } from "./habits";
 import type { Period } from "./periods";
 
 export type QuestStatus = "active" | "paused" | "done";
@@ -64,6 +65,10 @@ export interface Quest {
   tasks: Task[];
   /** Document order; empty for Other and notes without a Stages section. */
   stages: Stage[];
+  /** The `## Habits` section, document order; empty for Other and notes without one. */
+  habits: Habit[];
+  /** Earlier spans the quest was paused or done (`inactive` frontmatter); the current one comes from the status. */
+  inactive: DayRange[];
   /** Days from the frontmatter. */
   created: string | null;
   checkedIn: string | null;
@@ -80,6 +85,8 @@ export interface Session {
   /** Quest basename (link target). */
   quest: string;
   taskId: string;
+  /** Set when the session was time on a habit (the `🆔 h-…` id); taskId is empty then. */
+  habitId?: string;
   /** Free-text note written in Focus. */
   note: string;
   /** 0-based line in the day note. */
@@ -102,6 +109,8 @@ export interface DayLog {
   dayClosed: number | null;
   /** Text of the `## Closing line` section. */
   closingLine: string;
+  /** The `## Habit Log` section: mark by habit id. */
+  habitLog: Record<string, HabitMark>;
 }
 
 export interface Review {
@@ -127,6 +136,8 @@ export interface RunningTimer {
   box?: number;
   /** Session note, written to the session line when the timer stops. */
   note?: string;
+  /** Set for time on a habit; taskId is empty then and taskText holds the habit name. */
+  habitId?: string;
 }
 
 /** The last started work, kept in plugin data so it can be resumed. A quest-only run has an empty taskId and taskText. */
@@ -134,4 +145,5 @@ export interface LastWork {
   taskId: string;
   taskText: string;
   quest: string;
+  habitId?: string;
 }

@@ -13,6 +13,7 @@ export type StartMode = "start" | "add";
 /** Title of what "Continue last work" would start: the task text, or the quest name. */
 export function continueTitle(target: ContinueTarget): string {
   if (target.kind === "task") return target.task.text;
+  if (target.kind === "habit") return target.habit.name;
   return target.kind === "quest" ? questName(target.quest) : "";
 }
 
