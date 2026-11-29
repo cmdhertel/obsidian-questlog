@@ -1470,3 +1470,132 @@ button.ql-stage-toggle:hover { background: var(--background-modifier-hover); }
 .ql-undo-text { flex: 1; min-width: 0; white-space: pre-line; }
 .ql-undo-btn { flex: none; }
 @media (hover: none) { .ql-undo-btn { min-height: 44px; } }
+
+/* ---------------------------------------------------------------- Habits
+   Rows reuse .ql-task; only what differs is here. No red for a missed day: settled days are quiet, done is the accent. */
+.ql-habit .ql-check-hit.is-hidden { visibility: hidden; }
+.ql-habit.is-done .ql-task-text,
+.ql-habit.is-met .ql-task-text { color: var(--text-muted); text-decoration: none; }
+.ql-habit.is-done,
+.ql-habit.is-met,
+.ql-habit.is-rest,
+.ql-habit.is-skipped { background: transparent; }
+.ql-habit.is-paused,
+.ql-habit.is-archived,
+.ql-habit.is-off { opacity: 0.7; border-left-style: dashed; }
+.ql-habit-progress { color: var(--text-muted); }
+.ql-habit-desc { font-size: var(--font-ui-smaller); color: var(--text-faint); overflow-wrap: anywhere; }
+.ql-habits-more { margin-top: 6px; align-self: flex-start; }
+.ql-habits-hidden { margin-top: 6px; }
+.ql-habit-note { margin-top: 6px; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+
+/* Home quest card */
+.ql-hcard-habits { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.ql-hcard-habits .ql-list:empty { display: none; }
+.ql-habit-done-line { display: flex; flex-wrap: wrap; gap: 4px; }
+
+/* Habit dialog */
+.ql-weekday-picks { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.ql-modal button.ql-weekday-pick {
+  min-width: 36px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: var(--font-ui-smaller);
+  background: var(--background-modifier-hover);
+  color: var(--text-muted);
+  box-shadow: none;
+}
+.ql-modal button.ql-weekday-pick.is-active { background: var(--interactive-accent); color: var(--text-on-accent); }
+.ql-habit-dayinfo { margin-bottom: 8px; font-size: var(--font-ui-small); color: var(--text-muted); }
+
+/* Plan: fixed-day habits under a day, flexible ones as week goals */
+.ql-plan-habits { display: flex; flex-direction: column; gap: 2px; padding: 4px 0; border-top: 1px dashed var(--ql-border); margin-top: 4px; }
+.ql-plan-habit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 26px;
+  padding: 2px 6px;
+  border-radius: var(--ql-radius);
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  text-align: left;
+  justify-content: flex-start;
+  height: auto;
+}
+.ql-plan-habit:disabled { cursor: default; opacity: 1; }
+.ql-plan-habit:not(:disabled):hover { background: var(--background-modifier-hover); }
+.ql-plan-habit-icon { display: inline-flex; flex: none; color: var(--text-faint); }
+.ql-plan-habit-icon svg { width: 13px; height: 13px; }
+.ql-plan-habit.is-done .ql-plan-habit-icon { color: var(--ql-color); }
+.ql-plan-habit-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ql-plan-habit-min { flex: none; }
+.ql-plan-habits .ql-task.is-compact { min-height: 28px; }
+.ql-week-goals { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 10px; }
+.ql-week-goals-label { font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.ql-week-goal {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 120px;
+  max-width: 220px;
+  padding: 4px 8px;
+  border: 1px solid var(--ql-border);
+  border-left: 3px solid var(--ql-color);
+  border-radius: var(--ql-radius);
+  background: var(--background-primary);
+}
+.ql-week-goal-top { display: flex; justify-content: space-between; gap: 8px; font-size: var(--font-ui-smaller); }
+.ql-week-goal-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ql-week-goal.is-met .ql-week-goal-name { color: var(--text-muted); }
+
+/* Calendar */
+.ql-cal-habit-icon { display: inline-flex; vertical-align: -2px; margin-right: 3px; opacity: 0.7; }
+.ql-cal-habit-icon svg { width: 11px; height: 11px; }
+
+/* Review: habit consistency */
+.ql-habit-review .ql-section-head { flex-wrap: wrap; }
+.ql-habit-review-weeks { margin-left: auto; }
+.ql-habit-review-sub { margin: -2px 0 8px; }
+.ql-habit-review-group { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; border-top: 1px solid var(--ql-border); }
+.ql-habit-review-group:first-of-type { border-top: none; }
+.ql-habit-review-quest { display: flex; align-items: center; gap: 6px; font-size: var(--font-ui-small); font-weight: var(--font-medium); }
+.ql-habit-review-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 14px;
+  padding-left: 10px;
+  border-left: 3px solid var(--ql-color);
+}
+.ql-habit-review-row.is-quiet { border-left-style: dashed; }
+.ql-habit-review-name { display: flex; flex-direction: column; min-width: 0; }
+.ql-habit-review-title { overflow-wrap: anywhere; }
+.ql-habit-review-nums { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
+.ql-habit-review-rate { min-width: 44px; text-align: right; font-weight: var(--font-medium); }
+.ql-habit-trend { display: inline-flex; color: var(--text-muted); }
+.ql-habit-trend svg { width: 15px; height: 15px; }
+.ql-habit-weeks { display: flex; gap: 3px; }
+.ql-habit-week {
+  --ql-fill: 0%;
+  width: 12px;
+  height: 20px;
+  border-radius: 3px;
+  background:
+    linear-gradient(to top, var(--ql-color) var(--ql-fill), transparent var(--ql-fill)),
+    var(--background-modifier-hover);
+}
+.ql-habit-week.is-none { background: transparent; outline: 1px dashed var(--ql-border); outline-offset: -1px; }
+.ql-habit-week.is-span { box-shadow: 0 0 0 1px var(--text-faint); }
+.ql-habit-review { container-type: inline-size; }
+@container (max-width: 460px) {
+  .ql-habit-review-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .ql-habit-weeks { grid-column: 1 / -1; }
+}
+@media (hover: none) {
+  .ql-modal button.ql-weekday-pick { min-height: 36px; min-width: 40px; }
+  .ql-plan-habit { min-height: 36px; }
+}

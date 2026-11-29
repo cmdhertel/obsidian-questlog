@@ -2,6 +2,7 @@ import { Notice } from "obsidian";
 import type QuestlogPlugin from "./main";
 import { fmtDuration } from "./data/dates";
 import { resolveContinue, type ContinueTarget } from "./data/lastwork";
+import type { Habit } from "./data/habits";
 import type { Quest, RunningTimer, Task } from "./data/model";
 import { runToSessions, workTitle } from "./data/timerlog";
 import { t } from "./i18n";
@@ -36,6 +37,11 @@ export class Timer {
   isRunningFor(task: Task): boolean {
     const c = this.current;
     return !!c && !!task.id && c.taskId === task.id;
+  }
+
+  /** True while the timer runs on that habit. */
+  isRunningForHabit(habit: Pick<Habit, "id">): boolean {
+    return this.current?.habitId === habit.id;
   }
 
   /** True while a timer runs in that quest, with or without a task. */
@@ -82,6 +88,31 @@ export class Timer {
     }
   }
 
+  /**
+   * Start a session on a habit: its time lands in the quest like any session and adds up for the habit. Stopping
+   * logs the time and never marks the habit done.
+   */
+  async startHabit(habit: Habit, opts: StartOpts = {}): Promise<void> {
+    const quest = this.plugin.store.quest(habit.quest);
+    if (!quest || !this.plugin.store.isWorkable(quest)) {
+      new Notice(t("err.questNotWorkable", { quest: questLabel(quest, habit.quest) }));
+      return;
+    }
+    if (this.starting) return;
+    this.starting = true;
+    try {
+      await this.begin({ taskId: "", taskText: habit.name, quest: quest.name, habitId: habit.id }, opts);
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  /** The habit of the running timer, if it is a habit run and the habit still exists. */
+  runningHabit(): Habit | undefined {
+    const id = this.current?.habitId;
+    return id ? this.plugin.store.habit(id)?.habit : undefined;
+  }
+
   /** What "Continue last work" would start now. */
   continueTarget(): ContinueTarget {
     return resolveContinue(this.plugin.settings.lastWork, this.plugin.store);
@@ -90,17 +121,19 @@ export class Timer {
   /** Start a resolved target: its open task, or the quest without a task. "none" does nothing. */
   async startTarget(target: ContinueTarget, opts: StartOpts = {}): Promise<void> {
     if (target.kind === "task") await this.start(target.task, opts);
+    else if (target.kind === "habit") await this.startHabit(target.habit, opts);
     else if (target.kind === "quest") await this.startQuest(target.quest.name, opts);
   }
 
   /** True when the running timer is already that target. */
   isRunningTarget(target: ContinueTarget): boolean {
     if (target.kind === "task") return this.isRunningFor(target.task);
-    return target.kind === "quest" && this.current?.taskId === "" && this.current.quest === target.quest.name;
+    if (target.kind === "habit") return this.isRunningForHabit(target.habit);
+    return target.kind === "quest" && this.current?.taskId === "" && !this.current.habitId && this.current.quest === target.quest.name;
   }
 
   /** Stop a running timer, then start this run and remember it as the last work. */
-  private async begin(run: Pick<RunningTimer, "taskId" | "taskText" | "quest">, opts: StartOpts): Promise<void> {
+  private async begin(run: Pick<RunningTimer, "taskId" | "taskText" | "quest" | "habitId">, opts: StartOpts): Promise<void> {
     // An earlier start must not overlap the run that is logged right now.
     const floor = this.current ? Date.now() : 0;
     if (this.current) await this.stop();
@@ -160,17 +193,19 @@ export class Timer {
     this.plugin.settings.timer = null;
     await this.plugin.saveSettings();
     const store = this.plugin.store;
-    // Use the current task text/quest in case the task was renamed while running.
-    const task = store.task(c.taskId);
-    const quest = task ? (store.questOf(task)?.name ?? c.quest) : c.quest;
-    const pieces = runToSessions(c, Date.now(), this.plugin.settings.minSessionMinutes, { text: task?.text, quest });
+    // Use the current task text/quest in case the task was renamed while running; a habit run takes the habit's.
+    const habit = c.habitId ? store.habit(c.habitId) : undefined;
+    const task = c.taskId ? store.task(c.taskId) : undefined;
+    const quest = habit ? habit.quest.name : task ? (store.questOf(task)?.name ?? c.quest) : c.quest;
+    const text = habit ? habit.habit.name : task?.text;
+    const pieces = runToSessions(c, Date.now(), this.plugin.settings.minSessionMinutes, { text, quest });
     let logged = 0;
     for (const piece of pieces) {
       await store.addSession(piece);
       logged += piece.end - piece.start;
     }
     if (pieces.length) {
-      new Notice(t("timer.logged", { time: fmtDuration(logged), task: this.title({ ...c, taskText: task?.text ?? c.taskText, quest }) }));
+      new Notice(t("timer.logged", { time: fmtDuration(logged), task: this.title({ ...c, taskText: text ?? c.taskText, quest }) }));
     } else new Notice(t("timer.tooShort"));
     this.plugin.refreshViews();
     return logged;

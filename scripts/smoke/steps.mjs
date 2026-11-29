@@ -80,7 +80,7 @@ export async function enablePlugin(ctx) {
 
 /** Switch the module preset (light, standard, full) and save, like the settings dropdown does. */
 export async function setPreset(ctx, preset) {
-  await ev(ctx, `const all = { plan:1, calendar:1, review:1, longReviews:1, hours:1, stages:1, vision:1, ritualStart:1, ritualClose:1, ritualWeek:1, ritualCheckin:1 };
+  await ev(ctx, `const all = { plan:1, calendar:1, review:1, longReviews:1, hours:1, stages:1, vision:1, ritualStart:1, ritualClose:1, ritualWeek:1, ritualCheckin:1, habits:1 };
     const m = Object.fromEntries(Object.keys(all).map((k) => [k, true]));
     if (${JSON.stringify(preset)} === "standard") Object.assign(m, { longReviews: false, stages: false, vision: false });
     if (${JSON.stringify(preset)} === "light") for (const k of Object.keys(m)) m[k] = k === "calendar";
@@ -164,6 +164,14 @@ async function fullShot(ctx, name, width = ctx.size.width) {
 
 const setMode = (ctx, mode) =>
   ev(ctx, `document.body.classList.remove("theme-dark","theme-light"); document.body.classList.add("theme-${mode}"); await sleep(200)`);
+
+/** Open a quest's page: the Quests tab may already show it (it remembers the open quest). */
+async function openQuest(ctx, name) {
+  await tab(ctx, "quests");
+  const on = await ev(ctx, `return !!R().querySelector(".ql-qdetail")?.textContent.includes(${JSON.stringify(name)})`);
+  if (!on) await clickIn(ctx, ".ql-qcard", new RegExp(name));
+  await wait(ctx, `R().querySelector(".ql-qdetail")?.textContent.includes(${JSON.stringify(name)})`, `the ${name} page`);
+}
 
 // ---------------------------------------------------------------- steps
 
@@ -1423,6 +1431,112 @@ export const steps = [
         await setMode(ctx, "dark");
         await setViewport(ctx.c, { width: ctx.size.width, height: ctx.size.height });
         await restore(ctx, snap);
+      }
+    },
+  },
+
+  {
+    // Habits (spec §16): create quest → daily habit (dialog) → flexible habit → binary completion → focus session →
+    // day progress → plan → weekly review → pause → reload → persistence. Opening notes must not write.
+    name: "habits-workflow",
+    issue: "habits",
+    each: true,
+    timeout: 90000,
+    run: async (ctx) => {
+      const snap = await snapshot(ctx);
+      const keep = await ev(ctx, `return JSON.stringify({ lastWork: P.settings.lastWork })`);
+      const de = ctx.lang === "de";
+      try {
+        // Quest, then the quest page: no habit section yet (progressive disclosure).
+        const path = await ev(ctx, `const f = await P.store.createQuest({ name: "Smoke habits", why: "", weeklyHours: 0 }); await sleep(900); return f.path;`);
+        await wait(ctx, `P.store.quest("Smoke habits")`, "the new quest");
+        await openQuest(ctx, "Smoke habits");
+        assert(!(await ev(ctx, `return !!R().querySelector(".ql-habits")`)), "habit section shows before any habit exists");
+
+        // Daily duration habit through the dialog.
+        await clickIn(ctx, ".ql-qdetail button[aria-haspopup=menu]");
+        await clickIn(ctx, ".menu .menu-item", /New habit|Neue Gewohnheit/, "document");
+        await wait(ctx, `document.querySelector(".modal.ql-modal input[type=text]")`, "the habit dialog");
+        await ev(ctx, `const m = document.querySelector(".modal.ql-modal");
+          const i = m.querySelector("input[type=text]"); i.value = "Journaling"; i.dispatchEvent(new Event("input", { bubbles: true }));
+          const sel = [...m.querySelectorAll("select")].find((x) => [...x.options].some((o) => o.value === "duration"));
+          sel.value = "duration"; sel.dispatchEvent(new Event("input", { bubbles: true })); sel.dispatchEvent(new Event("change", { bubbles: true })); await sleep(250);
+          const n = m.querySelector("input[type=number]"); if (!n) return "no minutes field; selects: " + [...m.querySelectorAll("select")].map((x) => x.value).join(); n.value = "10"; n.dispatchEvent(new Event("input", { bubbles: true }));
+          m.querySelector("button.mod-cta").click(); await sleep(1000); return 1;`).then((r) => assert(r === 1, String(r)));
+        await wait(ctx, `P.store.quest("Smoke habits").habits.some((h) => h.name === "Journaling")`, "the daily habit");
+
+        // Flexible habit, 3 days a week, binary.
+        await ev(ctx, `await P.store.createHabit(P.store.quest("Smoke habits"), { name: "Reading", description: "", start: window.moment().format("YYYY-MM-DD"), frequency: "weekly", weekdays: [], targetDays: 3, tracking: "binary", targetMinutes: 0 }); await sleep(600); return 1;`);
+        const note = await ev(ctx, `return await app.vault.read(app.vault.getAbstractFileByPath(${JSON.stringify(path)}))`);
+        assert(note.includes(de ? "## Gewohnheiten" : "## Habits") && /### Journaling/.test(note) && /### Reading/.test(note), `habits section: ${note}`);
+        assert(!/- \[[ x]\] (Journaling|Reading)/.test(note), "a habit was written as a checkbox");
+
+        // Binary completion: the checkbox of the Reading row on the quest page.
+        await wait(ctx, `[...R().querySelectorAll(".ql-habits .ql-habit")].length === 2`, "two habit rows");
+        await ev(ctx, `const row = [...R().querySelectorAll(".ql-habits .ql-habit")].find((r) => r.textContent.includes("Reading")); row.querySelector(".ql-habit-check").click(); await sleep(900); return 1;`);
+        const r1 = await ev(ctx, `const today = window.moment().format("YYYY-MM-DD"); const d = P.store.days.get(today);
+          const h = P.store.quest("Smoke habits").habits.find((x) => x.name === "Reading");
+          return { mark: d?.habitLog?.[h.id], text: d ? await app.vault.read(app.vault.getAbstractFileByPath(d.path)) : "" };`);
+        assert(r1.mark === "completed", `Reading mark: ${r1.mark}`);
+        assert(r1.text.includes(de ? "## Gewohnheiten-Log" : "## Habit Log"), "habit log heading in the day note");
+
+        // Focus session on Journaling: 12 min, stopped. Time counts, the habit is not marked done by the stop.
+        const r2 = await ev(ctx, `const h = P.store.quest("Smoke habits").habits.find((x) => x.name === "Journaling");
+          await P.timer.startHabit(h, { startedAt: Date.now() - 12 * 60000 }); await sleep(300);
+          const running = P.timer.runningHabit()?.id === h.id; await P.timer.stop(); await sleep(900);
+          const today = window.moment().format("YYYY-MM-DD"); const d = P.store.days.get(today);
+          const s = d.sessions.filter((x) => x.habitId === h.id);
+          const facts = P.store.habitFacts();
+          return { running, sessions: s.length, quest: s[0]?.quest, task: s[0]?.taskId, mark: d.habitLog[h.id] ?? null, min: facts.minutes.get(h.id)?.get(today) ?? 0 };`);
+        assert(r2.running && r2.sessions === 1 && r2.quest === "Smoke habits" && r2.task === "", `session: ${JSON.stringify(r2)}`);
+        assert(r2.mark === null && r2.min >= 12, `stop must not mark, minutes count: ${JSON.stringify(r2)}`);
+
+        // Day progress on Home: the quest card shows its habits.
+        await tab(ctx, "home");
+        await wait(ctx, `[...R().querySelectorAll(".ql-hcard-habits")].some((x) => /Journaling/.test(x.textContent) && /Reading/.test(x.textContent))`, "habits in the Home quest card");
+
+        // Plan: Journaling on today's column, Reading as a week goal.
+        await tab(ctx, "plan");
+        await wait(ctx, `R().querySelector(".ql-plan-habits")?.textContent.includes("Journaling") && R().querySelector(".ql-week-goals")?.textContent.includes("Reading")`, "habits in Plan");
+
+        // Weekly review: Habit consistency with both habits, a rate, and the 8-week switch.
+        await ev(ctx, `const v = app.workspace.getLeavesOfType("questlog-view")[0]?.view; if (v) v.state.reviewPeriod = "week"; return 1;`);
+        await tab(ctx, "review");
+        await wait(ctx, `(() => { const c = R().querySelector(".ql-habit-review"); return c && /Journaling/.test(c.textContent) && /Reading/.test(c.textContent) && /%/.test(c.textContent); })()`, "the habit consistency card");
+        await clickIn(ctx, ".ql-habit-review-weeks button", /8/);
+        await wait(ctx, `R().querySelector(".ql-habit-review .ql-habit-weeks")?.children.length === 8`, "eight weeks");
+        const overflow = await ev(ctx, `const r = R(); return r.scrollWidth - r.clientWidth`);
+        assert(overflow <= 1, `review scrolls sideways by ${overflow}px`);
+        await ev(ctx, `R().querySelector(".ql-habit-review")?.scrollIntoView({ block: "start" }); await sleep(200); return 1;`);
+        await ctx.shot("habits-review");
+
+        // Pause Reading, then reload everything from disk.
+        await ev(ctx, `const q = P.store.quest("Smoke habits"); await P.store.setHabitStatus(q, q.habits.find((x) => x.name === "Reading").id, "paused"); await sleep(600); return 1;`);
+        const before = await ev(ctx, `const out = {}; for (const f of app.vault.getMarkdownFiles()) if (f.path.startsWith("Questlog/")) out[f.path] = await app.vault.read(f); return out;`);
+        await ev(ctx, `await P.store.reload(); await sleep(600); return 1;`);
+        const r3 = await ev(ctx, `const q = P.store.quest("Smoke habits"); const today = window.moment().format("YYYY-MM-DD"); const d = P.store.days.get(today);
+          const j = q.habits.find((x) => x.name === "Journaling"), r = q.habits.find((x) => x.name === "Reading");
+          return { j: j?.status, jt: j?.tracking, jm: j?.targetMinutes, r: r?.status, rd: r?.targetDays, mark: d.habitLog[r.id], sess: d.sessions.some((s) => s.habitId === j.id) };`);
+        assert(r3.j === "active" && r3.jt === "duration" && r3.jm === 10, `Journaling after reload: ${JSON.stringify(r3)}`);
+        assert(r3.r === "paused" && r3.rd === 3 && r3.mark === "completed" && r3.sess, `Reading after reload: ${JSON.stringify(r3)}`);
+
+        // Opening the quest page and the tabs writes nothing.
+        await openQuest(ctx, "Smoke habits");
+        await wait(ctx, `R().querySelector(".ql-habits")`, "the habit section");
+        for (const id of ["home", "plan", "review"]) await tab(ctx, id);
+        await openQuest(ctx, "Smoke habits");
+        await wait(ctx, `R().querySelector(".ql-habits")`, "the habit section again");
+        const after = await ev(ctx, `const out = {}; for (const f of app.vault.getMarkdownFiles()) if (f.path.startsWith("Questlog/")) out[f.path] = await app.vault.read(f); return out;`);
+        const changed = Object.keys(after).filter((k) => after[k] !== before[k]);
+        assert(!changed.length, `opening views wrote to ${changed.join(", ")}`);
+        // Paused habits are hidden on the quest page until asked for.
+        const rows = await ev(ctx, `return [...R().querySelectorAll(".ql-habits > .ql-list .ql-habit")].map((r) => r.querySelector(".ql-task-text").textContent)`);
+        assert(rows.join() === "Journaling", `visible habits: ${rows}`);
+        await ctx.shot("habits-quest");
+      } finally {
+        await ev(ctx, `if (timer()) await P.timer.discard(); Object.assign(P.settings, ${keep}); await P.saveSettings(); return 1;`);
+        await restore(ctx, snap);
+        await ev(ctx, `await P.store.reload(); await sleep(300); return 1;`);
       }
     },
   },

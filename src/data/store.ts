@@ -9,6 +9,7 @@ import * as plan from "./plan";
 import * as st from "./stages";
 import * as se from "./stageedit";
 import * as vis from "./vision";
+import * as hb from "./habits";
 import { fmDay, statusDates } from "./questdates";
 import { fmClock, leftovers } from "./rituals";
 import { parsePlanHours, renameKey } from "./plan-hours";
@@ -22,7 +23,7 @@ export const PALETTE = ["#7c6cf0", "#2f9e8f", "#e0823d", "#d04f7a", "#4a90d9", "
 export const OTHER = "Other";
 export const OTHER_COLOR = "var(--text-faint)";
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-export type SessionInput = Pick<Session, "day" | "start" | "end" | "taskText" | "quest" | "taskId"> & { note?: string };
+export type SessionInput = Pick<Session, "day" | "start" | "end" | "taskText" | "quest" | "taskId"> & { note?: string; habitId?: string };
 export type QuestPatch = Partial<Pick<Quest, "name" | "why" | "weeklyHours" | "color" | "icon" | "status" | "order">>;
 
 export class QuestStore extends Events {
@@ -74,7 +75,7 @@ export class QuestStore extends Events {
   private emptyOther(): Quest {
     return {
       path: this.otherPath, name: OTHER, kind: "other", status: "active", color: OTHER_COLOR,
-      icon: "inbox", why: "", weeklyHours: 0, order: 0, tasks: [], stages: [], created: null, checkedIn: null, paused: null, finished: null,
+      icon: "inbox", why: "", weeklyHours: 0, order: 0, tasks: [], stages: [], habits: [], inactive: [], created: null, checkedIn: null, paused: null, finished: null,
     };
   }
 
@@ -151,6 +152,7 @@ export class QuestStore extends Events {
         oneThing: typeof fm.one_thing === "string" ? fm.one_thing.trim() : "",
         dayClosed: fmClock(fm.day_closed),
         closingLine: md.readSectionText(content, closingHeadings()),
+        habitLog: hb.parseHabitLog(content),
       });
     } else if (kind === "review") {
       // Weeks, months, quarters and years, by file name; anything else in the folder is left alone.
@@ -183,6 +185,8 @@ export class QuestStore extends Events {
       order: Number.isFinite(Number(fm.order)) && fm.order !== undefined ? Number(fm.order) : 999,
       tasks: md.parseTasks(content, f.path),
       stages: st.parseStages(content),
+      habits: hb.parseHabits(content, f.basename),
+      inactive: hb.parseRanges(fm.inactive),
       created: fmDay(fm.created),
       checkedIn: fmDay(fm.checked_in),
       paused: fmDay(fm.paused),
@@ -460,7 +464,7 @@ export class QuestStore extends Events {
       if (patch.icon !== undefined) fm.icon = patch.icon;
       if (patch.status !== undefined) {
         const from: QuestStatus = fm.status === "done" || fm.status === "paused" ? fm.status : "active";
-        applyStatus(fm, from, patch.status, isoDay(new Date()));
+        applyStatus(fm, from, patch.status, isoDay(new Date()), quest.habits.length > 0);
       }
       if (patch.order !== undefined) fm.order = patch.order;
     });
@@ -514,8 +518,8 @@ export class QuestStore extends Events {
     const today = isoDay(new Date());
     await this.app.fileManager.processFrontMatter(f, (fm: Record<string, unknown>) => {
       const from: QuestStatus = fm.status === "done" || fm.status === "paused" ? fm.status : "active";
-      if (action === "pause") applyStatus(fm, from, "paused", today);
-      if (action === "finish") applyStatus(fm, from, "done", today);
+      if (action === "pause") applyStatus(fm, from, "paused", today, quest.habits.length > 0);
+      if (action === "finish") applyStatus(fm, from, "done", today, quest.habits.length > 0);
       if (action === "shrink" && hours !== undefined && Number.isFinite(hours)) fm.weekly_hours = Math.max(0, hours);
       fm.checked_in = today;
     });
@@ -549,6 +553,7 @@ export class QuestStore extends Events {
     else {
       quest.tasks = tasks;
       quest.stages = st.parseStages(content);
+      quest.habits = hb.parseHabits(content, quest.name);
     }
   }
 
@@ -678,6 +683,85 @@ export class QuestStore extends Events {
       if (line < 0) throw new Error(t("stage.gone"));
       return st.moveTaskToStage(c, line, target === "loose" ? "loose" : this.stageAt(c, target), this.sectionNames());
     });
+  }
+
+  // ------------------------------------------------------------ habits
+
+  /** Every habit with its quest, quests in order, habits in note order. */
+  habits(): { habit: hb.Habit; quest: Quest }[] {
+    return this.quests.flatMap((quest) => quest.habits.map((habit) => ({ habit, quest })));
+  }
+
+  habit(id: string): { habit: hb.Habit; quest: Quest } | undefined {
+    return this.habits().find((x) => x.habit.id === id);
+  }
+
+  /** Marks and habit minutes of every day note, read fresh from the index. */
+  habitFacts(): hb.HabitFacts {
+    return hb.habitFacts(this.days.values());
+  }
+
+  /** What a habit of `quest` needs to be judged on `today`. Pass `facts` when judging many habits at once. */
+  habitContext(quest: Quest, facts = this.habitFacts(), today = isoDay(new Date())): hb.HabitContext {
+    return { facts, off: hb.questOff(quest, today), today };
+  }
+
+  /** One `vault.process` on the quest note, then re-read it. A throw inside `fn` leaves the note unchanged. */
+  private async editHabits(quest: Quest, fn: (content: string) => string): Promise<void> {
+    if (quest.kind === "other") return;
+    const f = this.file(quest.path);
+    await this.app.vault.process(f, fn);
+    await this.refreshQuest(quest, f);
+    this.trigger("changed");
+  }
+
+  async createHabit(quest: Quest, draft: hb.HabitDraft): Promise<hb.Habit> {
+    if (quest.kind === "other") throw new Error(t("habit.needsQuest"));
+    const taken = new Set(this.habits().map((x) => x.habit.id));
+    let id = `h-${md.newId()}`;
+    while (taken.has(id)) id = `h-${md.newId()}`;
+    const habit = hb.newHabit(id, quest.name, draft, isoDay(new Date()));
+    await this.editHabits(quest, (c) => hb.addHabit(c, habit, t("md.habits")));
+    return quest.habits.find((h) => h.id === id) ?? habit;
+  }
+
+  /** Change one habit in fresh content; throws (so nothing is written) when its block is gone. */
+  private async changeHabit(quest: Quest, id: string, fn: (h: hb.Habit, today: string) => hb.Habit): Promise<void> {
+    const today = isoDay(new Date());
+    await this.editHabits(quest, (c) => {
+      const h = hb.parseHabits(c, quest.name).find((x) => x.id === id);
+      if (!h) throw new Error(t("habit.gone"));
+      return hb.writeHabit(c, fn(h, today));
+    });
+  }
+
+  async editHabit(quest: Quest, id: string, draft: hb.HabitDraft): Promise<void> {
+    await this.changeHabit(quest, id, (h, today) => hb.editHabit(h, draft, today));
+  }
+
+  async setHabitStatus(quest: Quest, id: string, status: hb.HabitStatus): Promise<void> {
+    await this.changeHabit(quest, id, (h, today) =>
+      status === "paused" ? hb.pauseHabit(h, today) : status === "archived" ? hb.archiveHabit(h, today) : hb.resumeHabit(h, today),
+    );
+  }
+
+  async moveHabit(quest: Quest, id: string, dir: -1 | 1): Promise<void> {
+    await this.editHabits(quest, (c) => hb.moveHabit(c, quest.name, id, dir));
+  }
+
+  /** Mark a habit done or skipped on a day, or clear the mark (`null`). Never on a day still to come. */
+  async markHabit(habit: hb.Habit, day: string, mark: hb.HabitMark | null): Promise<void> {
+    if (day > isoDay(new Date())) throw new Error(t("habit.future"));
+    const d = this.days.get(day);
+    if (!mark && !d?.habitLog[habit.id]) return;
+    const f = d ? this.file(d.path) : await this.dayFile(day);
+    await this.app.vault.process(f, (c) => hb.setHabitMark(c, t("md.habitLog"), habit.id, habit.name, mark));
+    const cur = this.days.get(day) ?? emptyDay(f.path, day);
+    const habitLog = { ...cur.habitLog };
+    if (mark) habitLog[habit.id] = mark;
+    else delete habitLog[habit.id];
+    this.days.set(day, { ...cur, habitLog });
+    this.trigger("changed");
   }
 
   // ------------------------------------------------------------ plan
@@ -862,11 +946,18 @@ function clock(v: number | null | undefined): string | null | undefined {
 }
 
 function emptyDay(path: string, day: string): DayLog {
-  return { path, day, plan: [], breaks: [], sessions: [], dayStarted: null, oneThing: "", dayClosed: null, closingLine: "" };
+  return { path, day, plan: [], breaks: [], sessions: [], dayStarted: null, oneThing: "", dayClosed: null, closingLine: "", habitLog: {} };
 }
 
-/** Status and its dates in a frontmatter object; resuming a paused quest counts as a check-in. */
-function applyStatus(fm: Record<string, unknown>, from: QuestStatus, to: QuestStatus, today: string): void {
+/**
+ * Status and its dates in a frontmatter object; resuming a paused quest counts as a check-in. A quest with habits
+ * keeps the span it was away in `inactive`, so its habits expected nothing then, even after it is active again.
+ */
+function applyStatus(fm: Record<string, unknown>, from: QuestStatus, to: QuestStatus, today: string, habits = false): void {
+  if (habits && from !== to) {
+    const away = hb.awaySpan(from, fmDay(fm.paused), fmDay(fm.finished), today);
+    if (away) fm.inactive = [...hb.parseRanges(fm.inactive), away].map(hb.rangeText);
+  }
   const dates = statusDates(from, to, today);
   for (const k of ["paused", "finished"] as const) {
     if (dates[k] === null) delete fm[k];

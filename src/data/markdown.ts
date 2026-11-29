@@ -135,15 +135,23 @@ export function parseSessions(content: string, day: string): Session[] {
     const start = parseClock(m[1] ?? "");
     const end = parseClock(m[2] ?? "");
     if (start === null || end === null || end <= start) return;
-    out.push({ day, start, end, taskText: (m[3] ?? "").trim(), quest: (m[4] ?? "").trim(), taskId: m[5] ?? "", note: (m[6] ?? "").trim(), line: i });
+    // A habit session carries the habit id (`h-…`) in the id slot; it never names a task.
+    const id = m[5] ?? "";
+    const habit = id.startsWith("h-");
+    out.push({
+      day, start, end, taskText: (m[3] ?? "").trim(), quest: (m[4] ?? "").trim(), taskId: habit ? "" : id,
+      ...(habit ? { habitId: id } : {}),
+      note: (m[6] ?? "").trim(), line: i,
+    });
   });
   return out;
 }
 
-export function sessionLine(s: Pick<Session, "start" | "end" | "taskText" | "quest" | "taskId"> & { note?: string }): string {
+export function sessionLine(s: Pick<Session, "start" | "end" | "taskText" | "quest" | "taskId" | "habitId"> & { note?: string }): string {
   const text = s.taskText.replace(/\s*·\s*$/, "").trim() || "—";
   const note = (s.note ?? "").replace(/\s+/g, " ").trim();
-  return `- ${fmtClock(s.start)}–${fmtClock(s.end)} ${text} · [[${s.quest}]]${s.taskId ? ` 🆔 ${s.taskId}` : ""}${note ? ` — ${note}` : ""}`;
+  const id = s.habitId || s.taskId;
+  return `- ${fmtClock(s.start)}–${fmtClock(s.end)} ${text} · [[${s.quest}]]${id ? ` 🆔 ${id}` : ""}${note ? ` — ${note}` : ""}`;
 }
 
 /** Add a session to the sessions section, keeping it sorted by start time. */
@@ -170,7 +178,7 @@ export function insertSession(content: string, heading: string, s: Parameters<ty
  */
 export function findSessionLine(content: string, s: Session): number {
   const same = (x: Session) =>
-    x.start === s.start && x.end === s.end && x.quest === s.quest && x.taskText === s.taskText && x.taskId === s.taskId && x.note === s.note;
+    x.start === s.start && x.end === s.end && x.quest === s.quest && x.taskText === s.taskText && x.taskId === s.taskId && (x.habitId ?? "") === (s.habitId ?? "") && x.note === s.note;
   const all = parseSessions(content, s.day);
   return (all.find((x) => x.line === s.line && same(x)) ?? all.find(same))?.line ?? -1;
 }

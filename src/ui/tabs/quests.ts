@@ -13,6 +13,7 @@ import { addStageDialog, compassLine, renderStagePath, stageLabel } from "../sta
 import { weekDotsView } from "../dots";
 import { isOn } from "../../settings";
 import { renderStory } from "../story";
+import { HabitModal, habitsOn, renderHabitSection } from "../habits";
 
 /** Sessions grouped by quest name, read once per render. */
 function sessionsByQuest(all: Session[]): Map<string, Session[]> {
@@ -155,6 +156,10 @@ function renderDetail(el: HTMLElement, ctx: Ctx, q: Quest): void {
   const more = iconButton(actions, "more-horizontal", t("quest.more"), () => {
     const m = new Menu();
     m.addItem((i) => i.setTitle(t("task.openNote")).setIcon("file-text").onClick(() => void plugin.app.workspace.openLinkText(q.path, "", false)));
+    // The way to a first habit; once there are habits, the section has its own add button.
+    if (q.kind === "quest" && q.status !== "done" && habitsOn(ctx)) {
+      m.addItem((i) => i.setTitle(t("habit.new")).setIcon("repeat").onClick(() => new HabitModal(plugin, q).open()));
+    }
     if (q.status === "active") {
       m.addItem((i) => i.setTitle(t("quest.moveUp")).setIcon("arrow-up").onClick(act(() => store.moveQuest(q, -1))));
       m.addItem((i) => i.setTitle(t("quest.moveDown")).setIcon("arrow-down").onClick(act(() => store.moveQuest(q, 1))));
@@ -180,6 +185,8 @@ function renderDetail(el: HTMLElement, ctx: Ctx, q: Quest): void {
   });
   statCard(stats, t("quest.totalTime"), fmtHours(allMin), { icon: "hourglass" });
   statCard(stats, t("quest.progress"), `${doneN}/${q.tasks.length}`, { icon: "check-circle-2", progress: [doneN, Math.max(1, q.tasks.length)], color: q.color });
+
+  renderHabitSection(page, ctx, q);
 
   const stagesOn = isOn(plugin.settings, "stages");
   if (q.kind === "quest" && stagesOn) {

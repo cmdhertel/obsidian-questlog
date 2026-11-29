@@ -48,11 +48,14 @@ Build with `npm run build`. Copy `main.js`, `manifest.json` and `styles.css` int
 
 - [ ] The stage path scrolls or wraps; the week dots keep their size and labels.
 - [ ] The story pages load more on tap.
+- [ ] Habits: the check is easy to hit and does not open the menu; **⋯** offers log time, edit a day, skip, pause and archive.
+- [ ] The habit dialog (new, edit, edit a day) fits with the keyboard open; the weekday buttons are 44 px.
 
 ## Plan
 
 - [ ] Days are stacked; the backlog folds when it is long.
 - [ ] Backlog search keeps the keyboard open while typing; the quest chips filter; the clear button empties the field.
+- [ ] The weekly goals of habits wrap above the days; a habit on a past day opens the day dialog, a future one does nothing.
 
 ## Calendar
 
@@ -64,6 +67,7 @@ Build with `npm run build`. Copy `main.js`, `manifest.json` and `styles.css` int
 
 - [ ] Long text areas scroll inside the page; month, quarter and year switch.
 - [ ] The year table scrolls sideways inside its card, not the page.
+- [ ] Habit consistency: on the phone the week cells sit on their own line under each habit; 4 and 8 weeks switch.
 
 ## Focus
 

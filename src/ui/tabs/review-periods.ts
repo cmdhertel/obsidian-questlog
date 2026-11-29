@@ -9,6 +9,7 @@ import { monthTargets, previousMonthHours } from "../../data/review-month";
 import { isOn, weeklyTargetHours, type QuestlogSettings } from "../../settings";
 import { fmtDate, t, type Key } from "../../i18n";
 import type { Ctx } from "../ctx";
+import { renderHabitReview } from "../habits";
 import { bar, button, empty, iconButton, pageHead, questIcon, sectionHead, segmented, statCard } from "../components";
 import { doneList, questions, splitCard, summaryOf } from "./review-shared";
 import { MONTH } from "./review-month";
@@ -139,6 +140,9 @@ export function renderPeriod(el: HTMLElement, ctx: Ctx, period: LongPeriod): voi
   splitCard(grid, total, questMin, otherMin);
   hoursByQuest(grid, ctx, info, config);
   trendCard(grid, ctx, info);
+
+  const prev = periodRange(shiftPeriod(id, -1));
+  if (prev) renderHabitReview(el, ctx, { from: range.start, to: range.end }, { from: prev.start, to: prev.end });
 
   if (config.doneList) doneList(el, ctx, days, done, t("review.doneEmptyPeriod"));
 

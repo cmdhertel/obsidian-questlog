@@ -10,8 +10,9 @@ export function workTitle(taskText: string, questLabel: string): string {
 
 /**
  * The sessions a stopped run is logged as, one per day piece (a run over midnight lands on both days).
- * Empty when the run is shorter than the minimum. `resolved` carries the live task text and quest,
- * which win over the stored ones in case the task or quest was renamed while running.
+ * Empty when the run is shorter than the minimum. `resolved` carries the live task (or habit) name and quest,
+ * which win over the stored ones in case they were renamed while running. A habit run keeps its habit id on
+ * every piece, so its time counts for the habit and, through the quest link, once for the quest.
  */
 export function runToSessions(
   run: RunningTimer,
@@ -24,5 +25,5 @@ export function runToSessions(
   const quest = resolved.quest ?? run.quest;
   return splitByDay(run.start, endMs)
     .filter((p) => p.end > p.start)
-    .map((p) => ({ ...p, taskText, quest, taskId: run.taskId, note: run.note ?? "" }));
+    .map((p) => ({ ...p, taskText, quest, taskId: run.taskId, note: run.note ?? "", ...(run.habitId ? { habitId: run.habitId } : {}) }));
 }

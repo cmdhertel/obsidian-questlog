@@ -7,7 +7,9 @@ import { TIME_BOXES, isOn } from "../../settings";
 import { workTitle } from "../../data/timerlog";
 import { t } from "../../i18n";
 import type { Ctx } from "../ctx";
-import { StartTimeModal, TaskSuggestModal } from "../modals";
+import { StartTimeModal, TaskSuggestModal, type HabitPick } from "../modals";
+import * as hb from "../../data/habits";
+import { habitsOn, progressText } from "../habits";
 import { clampToday } from "../../data/startearlier";
 import type { StartOpts } from "../../timer";
 import { continueTitle } from "../startbox";
@@ -31,9 +33,10 @@ export function renderFocus(el: HTMLElement, ctx: Ctx): void {
   if (!task && !running) {
     empty(stage, store.doneOn(today).length ? t("focus.allDone") : t("focus.nothing"), "target");
     const row = stage.createDiv({ cls: "ql-focus-actions" });
-    button(row, t("focus.choose"), () => new TaskSuggestModal(plugin, (x) => pick(ctx, x)).open(), { icon: "search", cta: true });
+    button(row, t("focus.choose"), () => picker(ctx).open(), { icon: "search", cta: true });
     if (isOn(plugin.settings, "plan")) button(row, t("tab.plan"), () => ctx.view.showTab("plan"), { icon: "list-checks" });
     continueButton(row, ctx);
+    habitsToday(el, ctx);
     footer(el, ctx);
     return;
   }
@@ -82,6 +85,9 @@ export function renderFocus(el: HTMLElement, ctx: Ctx): void {
     const invested = timeOf(ctx, task);
     if (invested > 0) stage.createDiv({ cls: "ql-focus-invested", text: t("focus.invested", { time: fmtDuration(invested) }) });
   }
+  // A habit run: how far today and this week are; time alone never ticks it off.
+  const habit = running?.habitId ? store.habit(running.habitId) : undefined;
+  if (habit) stage.createDiv({ cls: "ql-focus-invested", text: progressText(hb.habitToday(habit.habit, store.habitContext(habit.quest, store.habitFacts(), today))) });
 
   // Actions
   const actions = stage.createDiv({ cls: "ql-focus-actions" });
@@ -97,6 +103,8 @@ export function renderFocus(el: HTMLElement, ctx: Ctx): void {
       state.focusTask = null;
       await plugin.complete(task);
     }), { icon: "check", cls: "ql-btn-done" });
+  } else if (habit) {
+    button(actions, t("habit.completeToday"), act(() => plugin.completeCurrent()), { icon: "check", cls: "ql-btn-done" });
   }
   if (task && !running) startEarlierChips(stage, ctx, task);
   const more = stage.createDiv({ cls: "ql-focus-more" });
@@ -106,7 +114,7 @@ export function renderFocus(el: HTMLElement, ctx: Ctx): void {
       await store.moveToDay(task, today, "bottom");
     }), { icon: "skip-forward" });
   }
-  button(more, t("focus.pick"), () => new TaskSuggestModal(plugin, (x) => pick(ctx, x)).open(), { icon: "search" });
+  button(more, t("focus.pick"), () => picker(ctx).open(), { icon: "search" });
   // A run from an earlier day keeps its start; it is split at midnight when it stops.
   if (running && isoDay(new Date(running.start)) === isoDay(new Date())) {
     button(more, t("focus.changeStart"), () => new StartTimeModal(plugin).open(), { icon: "clock" });
@@ -154,8 +162,50 @@ export function renderFocus(el: HTMLElement, ctx: Ctx): void {
       keyToggle(r, () => pick(ctx, x));
     }
   }
+  if (!habit) habitsToday(el, ctx);
 
   footer(el, ctx);
+}
+
+/** The task picker; it offers habits too while the module is on. Picking a habit starts it right away. */
+function picker(ctx: Ctx): TaskSuggestModal {
+  return new TaskSuggestModal(ctx.plugin, (x) => pick(ctx, x), habitsOn(ctx) ? (h) => pickHabit(ctx, h) : undefined);
+}
+
+function pickHabit(ctx: Ctx, h: HabitPick): void {
+  const { plugin, state } = ctx;
+  ctx.state.focusTask = null;
+  act(async () => {
+    await plugin.timer.startHabit(h.habit, { box: state.focusBox, note: state.focusNote });
+    state.focusNote = "";
+  })();
+}
+
+/** Habits that still ask for something today, as a short list to start from. Absent when there are none. */
+function habitsToday(el: HTMLElement, ctx: Ctx): void {
+  if (!habitsOn(ctx)) return;
+  const { store, today } = ctx;
+  const facts = store.habitFacts();
+  const items = store
+    .habits()
+    .filter((x) => hb.isLive(x.habit) && store.isWorkable(x.quest))
+    .map((x) => ({ ...x, today: hb.habitToday(x.habit, store.habitContext(x.quest, facts, today)) }))
+    .filter((x) => x.today.state === "due" || x.today.state === "open");
+  if (!items.length) return;
+  const card = el.createDiv({ cls: "ql-card ql-section ql-focus-next ql-focus-habits" });
+  const h = card.createDiv({ cls: "ql-section-head" });
+  setIcon(h.createSpan({ cls: "ql-section-icon" }), "repeat");
+  h.createSpan({ cls: "ql-section-title", text: t("habit.today") });
+  h.createSpan({ cls: "ql-section-meta", text: String(items.length) });
+  for (const x of items.slice(0, 4)) {
+    const r = card.createDiv({ cls: "ql-next-row", attr: { role: "button", tabindex: "0", "aria-label": t("timer.startWork", { work: x.habit.name }) } });
+    r.style.setProperty("--ql-color", x.quest.color);
+    r.createSpan({ cls: "ql-dot" });
+    r.createSpan({ cls: "ql-next-text", text: x.habit.name });
+    r.createSpan({ cls: "ql-muted ql-small ql-mono", text: progressText(x.today) });
+    r.onclick = () => pickHabit(ctx, x);
+    keyToggle(r, () => pickHabit(ctx, x));
+  }
 }
 
 /** Zen and fullscreen mode: only the task and the clock, plus a quiet row of controls. */

@@ -41,6 +41,20 @@ Expected: all tasks and sessions listed, timers work, no console error, no file 
 | No console errors | |
 | No file rewritten on open | |
 
+## 2b. Habits and older builds
+
+Take a vault with a daily, a weekday and a flexible habit, a few marks, a habit session and a quest paused once while it had habits. Open it with the last build before habits.
+
+Expected: the `## Habits` blocks are plain list lines (no checkboxes), so no habit shows up as a task; `## Habit Log` and the quest's `inactive` field are ignored; a habit session shows as a session of its quest with the habit name as its text; no file is rewritten on open.
+
+| Check | Result |
+| --- | --- |
+| No habit listed as a task | |
+| Habit sessions counted in the quest's hours | |
+| No file rewritten on open | |
+
+Opening the vault again with habits: every mark and session is back, and nothing changed on open.
+
 ## 3. minAppVersion
 
 Audit of the APIs used by 2.0 against the `@since` tags in `node_modules/obsidian/obsidian.d.ts` (done 2026-11-25):
