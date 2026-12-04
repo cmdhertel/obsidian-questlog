@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { deleteStageKeepTasks, moveStageStep, nameTaken, nextOpenStage, openTaskCount, reachStage } from "../src/data/stageedit";
-import { parseStages, reopenStage } from "../src/data/stages";
+import { activeStages, parseStages, reopenStage } from "../src/data/stages";
 
 const note = [
   "---",
@@ -75,11 +75,18 @@ describe("reachStage", () => {
 });
 
 describe("moveStageStep", () => {
-  it("moves Edit before Part two and starts it", () => {
+  it("moves Edit before Part two; the order alone starts nothing, Part two stays active", () => {
     const out = moveStageStep(note, 2, -1, "2026-11-24");
     const names = parseStages(out).map((s) => s.name);
     expect(names).toEqual(["Research", "Edit", "Part two"]);
-    expect(out).toContain("### Edit 🛫 2026-11-24\n### Part two 🛫 2026-10-20 📅 2026-12-15\n- [ ] Draft the Lisbon chapter 🆔 abc\n");
+    expect(out).toContain("### Edit\n### Part two 🛫 2026-10-20 📅 2026-12-15\n- [ ] Draft the Lisbon chapter 🆔 abc\n");
+    expect(activeStages(parseStages(out)).map((s) => s.name)).toEqual(["Part two"]);
+  });
+
+  it("starts the stage that moves to the front when no stage has 🛫", () => {
+    const n = note.replace("### Part two 🛫 2026-10-20", "### Part two");
+    const out = moveStageStep(n, 2, -1, "2026-11-24");
+    expect(out).toContain("### Edit 🛫 2026-11-24\n### Part two 📅 2026-12-15\n");
   });
 
   it("does not add 🛫 when the current stage stays", () => {
@@ -132,5 +139,30 @@ describe("nameTaken and reopen", () => {
   it("returns the same string when reopening an open stage", () => {
     expect(reopenStage(note, 1)).toBe(note);
     expect(reopenStage(note, 0)).toContain("### Research 🛫 2026-09-01\n");
+  });
+});
+
+describe("parallel stages", () => {
+  // Part two and Edit both started: two active stages at once.
+  const both = note.replace("### Edit", "### Edit 🛫 2026-11-01");
+
+  it("reaching one active stage leaves the other running and starts nothing new", () => {
+    const n = both.replace("\n\n## Tasks", "\n### Polish\n\n## Tasks");
+    const out = reachStage(n, 1, "2026-11-24", "loose");
+    const st = parseStages(out);
+    expect(activeStages(st).map((s) => s.name)).toEqual(["Edit"]);
+    expect(st[3]!.started).toBeNull();
+  });
+
+  it("starts the next stage once the last active one is reached", () => {
+    const n = both.replace("\n\n## Tasks", "\n### Polish\n\n## Tasks");
+    const out = reachStage(reachStage(n, 1, "2026-11-24", "loose"), 2, "2026-11-25", "loose");
+    expect(out).toContain("### Polish 🛫 2026-11-25");
+  });
+
+  it("deleting one active stage keeps the other and starts nothing", () => {
+    const out = deleteStageKeepTasks(both, 1, "2026-11-24");
+    expect(out).toContain("### Edit 🛫 2026-11-01\n");
+    expect(out).not.toContain("🛫 2026-11-24");
   });
 });

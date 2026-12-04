@@ -2,7 +2,7 @@
 // Decisions are applied with their own button, separate from saving the reflection, and written to the quest notes.
 import { Notice } from "obsidian";
 import { fmtHours, parseDay } from "../../data/dates";
-import { currentStage } from "../../data/stages";
+import { activeStages } from "../../data/stages";
 import { diffDecisions, quarterRows, type Decision, type DecisionInput, type QuarterRow } from "../../data/review-quarter";
 import { monthsIn } from "../../data/periods";
 import { fmtDate, t } from "../../i18n";
@@ -127,10 +127,10 @@ function questDecisions(el: HTMLElement, ctx: Ctx, info: PeriodInfo): void {
     facts.createSpan({ cls: "ql-mono", text: fmtHours(row.minutes) });
     facts.createSpan({ cls: "ql-small ql-muted", text: monthsLine(row, ctx.today) });
     if (on.stages) {
-      const cur = q.stages.length ? currentStage(q.stages) : null;
+      const running = activeStages(q.stages);
       facts.createSpan({
         cls: "ql-small ql-muted",
-        text: `${t("review.stage")}: ${q.stages.length ? (cur ? stageLabel(cur) : t("stage.allReached")) : "–"}`,
+        text: `${t("review.stage")}: ${q.stages.length ? (running.length ? running.map(stageLabel).join(", ") : t("stage.allReached")) : "–"}`,
       });
     }
 

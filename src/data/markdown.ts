@@ -154,8 +154,11 @@ export function sessionLine(s: Pick<Session, "start" | "end" | "taskText" | "que
   return `- ${fmtClock(s.start)}–${fmtClock(s.end)} ${text} · [[${s.quest}]]${id ? ` 🆔 ${id}` : ""}${note ? ` — ${note}` : ""}`;
 }
 
-/** Add a session to the sessions section, keeping it sorted by start time. */
-export function insertSession(content: string, heading: string, s: Parameters<typeof sessionLine>[0]): string {
+/**
+ * Add a session to the sessions section, keeping it sorted by start time. `heading` may list the section's name in
+ * every language (the one to write first): an existing section under any of them is used before a new one is made.
+ */
+export function insertSession(content: string, heading: string | string[], s: Parameters<typeof sessionLine>[0]): string {
   const existing = parseSessions(content, "");
   const after = existing.filter((e) => e.start <= s.start).pop();
   if (after) {
@@ -169,7 +172,7 @@ export function insertSession(content: string, heading: string, s: Parameters<ty
     insertAt(ls, first.line, [sessionLine(s)], eolOf(content));
     return ls.join("\n");
   }
-  return appendToSection(content, heading, sessionLine(s));
+  return appendToSectionAny(content, typeof heading === "string" ? [heading] : heading, sessionLine(s));
 }
 
 /**
@@ -183,7 +186,7 @@ export function findSessionLine(content: string, s: Session): number {
   return (all.find((x) => x.line === s.line && same(x)) ?? all.find(same))?.line ?? -1;
 }
 
-export function replaceSession(content: string, heading: string, line: number, s: Parameters<typeof sessionLine>[0]): string {
+export function replaceSession(content: string, heading: string | string[], line: number, s: Parameters<typeof sessionLine>[0]): string {
   const ls = splitLines(content);
   if (!SESSION_RE.test((ls[line] ?? "").trim())) return content;
   ls.splice(line, 1);
@@ -315,10 +318,14 @@ export function writeSectionText(content: string, heading: string, text: string,
   return ls.join("\n");
 }
 
-/** Append `line` to the first section under any of `headings`; a missing section is created as `headings[0]`. */
-export function appendToSectionAny(content: string, headings: string[], line: string): string {
+/** The name of the first `## h` section present (h any of `headings`), else `headings[0]`, the one to create. */
+export function sectionHeading(content: string, headings: string[]): string {
   const ls = splitLines(content);
   const h = findSection(ls, headings);
-  const name = h < 0 ? headings[0]! : bare(ls[h]!).trim().slice(3);
-  return appendToSection(content, name, line);
+  return h < 0 ? headings[0]! : bare(ls[h]!).trim().slice(3);
+}
+
+/** Append `line` to the first section under any of `headings`; a missing section is created as `headings[0]`. */
+export function appendToSectionAny(content: string, headings: string[], line: string): string {
+  return appendToSection(content, sectionHeading(content, headings), line);
 }

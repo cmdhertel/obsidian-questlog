@@ -521,6 +521,10 @@
   cursor: pointer;
 }
 .ql-next-row:hover, .ql-next-row:focus-visible { background: var(--background-modifier-hover); }
+/* The ad-hoc field reads as the first row of the stack: the quest's dot, then the text. */
+.ql-focus-add { gap: 10px; padding-left: 8px; margin-bottom: 2px; }
+.ql-focus-add .ql-dot { flex: none; }
+.ql-focus-add:not(:focus-within) .ql-icon-btn { opacity: 0.5; }
 .ql-next-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ql-focus-footer { text-align: center; color: var(--text-muted); font-size: var(--font-ui-smaller); }
 
@@ -1599,3 +1603,361 @@ button.ql-stage-toggle:hover { background: var(--background-modifier-hover); }
   .ql-modal button.ql-weekday-pick { min-height: 36px; min-width: 40px; }
   .ql-plan-habit { min-height: 36px; }
 }
+
+/* ---------------------------------------------------------------- Day summary: the results screen
+   Rank colour drives the glow, badge, kicker and XP. Everything enters staggered by --i; under
+   reduced motion the global rule above drops the animations and the end state shows at once. */
+.ql-victory {
+  --ql-rank: var(--color-green);
+  --ql-rank-ink: #fff;
+  position: relative;
+  width: min(560px, 94vw);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 55% at 50% -8%, color-mix(in srgb, var(--ql-rank) 30%, transparent), transparent 72%),
+    var(--background-primary);
+  border: 1px solid color-mix(in srgb, var(--ql-rank) 45%, var(--background-modifier-border));
+  box-shadow: 0 24px 70px color-mix(in srgb, var(--ql-rank) 28%, transparent), var(--shadow-l);
+}
+.ql-victory.is-rank-s { --ql-rank: var(--color-yellow); --ql-rank-ink: #4a3200; }
+.ql-victory.is-rank-a { --ql-rank: var(--color-purple); }
+.ql-victory.is-rank-b { --ql-rank: var(--color-blue); }
+.ql-victory.is-rank-c { --ql-rank: var(--color-green); }
+.ql-victory.is-rank-none { --ql-rank: var(--text-faint); }
+.ql-victory .modal-content { overflow-y: auto; text-align: center; padding: 0 var(--size-4-2); }
+.ql-victory .modal-close-button { z-index: 3; }
+.ql-vic-confetti { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+
+.ql-vic-in { animation: ql-vic-rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) calc(var(--i, 0) * 70ms + 150ms) both; }
+.ql-vic-pop { animation: ql-vic-pop 0.55s cubic-bezier(0.2, 1.7, 0.4, 1) calc(var(--i, 0) * 70ms + 150ms) both; }
+
+/* Banner */
+.ql-vic-head { padding-top: var(--size-4-2); }
+.ql-vic-kicker {
+  font-size: var(--font-ui-smaller);
+  font-weight: 800;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--ql-rank);
+}
+.ql-vic-date { margin-top: 2px; font-size: var(--font-ui-small); color: var(--text-muted); }
+
+/* Rank badge */
+.ql-vic-rank { display: flex; flex-direction: column; align-items: center; margin: 18px 0 4px; }
+.ql-vic-badge {
+  position: relative;
+  width: 116px;
+  height: 116px;
+  display: grid;
+  place-items: center;
+  animation: ql-vic-slam 0.65s cubic-bezier(0.2, 1.6, 0.4, 1) 0.25s both;
+}
+.ql-vic-badge::before,
+.ql-vic-badge::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; }
+.ql-vic-badge::before {
+  background: radial-gradient(circle at 34% 28%, color-mix(in srgb, var(--ql-rank) 45%, #fff), var(--ql-rank) 58%, color-mix(in srgb, var(--ql-rank) 70%, #000));
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--ql-rank) 28%, transparent),
+    0 0 42px color-mix(in srgb, var(--ql-rank) 60%, transparent),
+    inset 0 -8px 14px rgba(0, 0, 0, 0.25),
+    inset 0 5px 10px rgba(255, 255, 255, 0.35);
+}
+.ql-vic-badge::after {
+  background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.55) 50%, transparent 65%) no-repeat;
+  background-size: 260% 100%;
+  animation: ql-vic-shine 3.2s ease-in-out 1.1s infinite;
+}
+.ql-vic-rays {
+  position: absolute;
+  inset: -40px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--ql-rank) 38%, transparent) 0deg 7deg, transparent 7deg 20deg);
+  -webkit-mask-image: radial-gradient(circle, #000 28%, transparent 70%);
+  mask-image: radial-gradient(circle, #000 28%, transparent 70%);
+  animation: ql-vic-fade 0.8s ease-out 0.55s both, ql-vic-spin 16s linear infinite;
+}
+.ql-vic-letter {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-interface);
+  font-size: 66px;
+  font-weight: 900;
+  line-height: 1;
+  color: var(--ql-rank-ink);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.22), 0 0 18px rgba(255, 255, 255, 0.45);
+}
+.ql-vic-rank-title { margin-top: 12px; font-size: 1.55em; font-weight: 800; letter-spacing: -0.01em; color: var(--text-normal); }
+.ql-vic-xp { margin-top: 2px; font-family: var(--font-monospace); font-size: 1.15em; font-weight: 700; color: var(--ql-rank); }
+.ql-vic-xp-unit { font-size: 0.8em; opacity: 0.8; }
+.ql-vic-xp-n { display: inline-block; }
+.ql-vic-xp-n.is-landed,
+.ql-vic-stat-value.is-landed { animation: ql-vic-bump 0.35s ease-out; }
+
+/* Stat tiles */
+.ql-vic-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 8px; margin-top: 18px; }
+.ql-vic-stat {
+  padding: 12px 8px 10px;
+  border-radius: var(--radius-l, 12px);
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+}
+.ql-vic-stat-icon { display: inline-flex; color: var(--ql-rank); }
+.ql-vic-stat-icon svg { width: 18px; height: 18px; }
+.ql-vic-stat-value { margin-top: 4px; font-size: 1.4em; font-weight: 800; color: var(--text-normal); }
+.ql-vic-stat-label { font-size: var(--font-ui-smaller); color: var(--text-muted); }
+
+/* Sections */
+.ql-vic-section { margin-top: 22px; text-align: left; }
+.ql-vic-section-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-size: var(--font-ui-smaller);
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.ql-vic-section-title::after { content: ""; flex: 1; height: 1px; background: var(--background-modifier-border); }
+
+/* Quests */
+.ql-vic-quest { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; margin-bottom: 10px; }
+.ql-vic-quest-name { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: var(--font-medium); }
+.ql-vic-quest-name > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ql-vic-quest-meta { display: flex; align-items: center; gap: 10px; font-size: var(--font-ui-small); color: var(--text-muted); }
+.ql-vic-quest-tasks { display: inline-flex; align-items: center; gap: 2px; color: var(--ql-color); }
+.ql-vic-quest-tasks svg { width: 13px; height: 13px; }
+.ql-vic-bar { grid-column: 1 / -1; height: 8px; border-radius: 99px; background: var(--background-modifier-border); overflow: hidden; }
+.ql-vic-bar-fill {
+  width: var(--w, 0%);
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--ql-color), color-mix(in srgb, var(--ql-color) 55%, #fff));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--ql-color) 60%, transparent);
+  transform-origin: left;
+  animation: ql-vic-grow 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) calc(var(--i, 0) * 70ms + 450ms) both;
+}
+
+/* Trophies */
+.ql-vic-trophies { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.ql-vic-trophy {
+  --ql-t: var(--color-yellow);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-l, 12px);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--ql-t) 16%, var(--background-secondary)), var(--background-secondary) 70%);
+  border: 1px solid color-mix(in srgb, var(--ql-t) 45%, var(--background-modifier-border));
+}
+.ql-vic-trophy.is-streak, .ql-vic-trophy.is-early { --ql-t: var(--color-orange); }
+.ql-vic-trophy.is-deep, .ql-vic-trophy.is-marathon { --ql-t: var(--color-purple); }
+.ql-vic-trophy.is-sweep, .ql-vic-trophy.is-habits { --ql-t: var(--color-green); }
+.ql-vic-trophy.is-oneThing, .ql-vic-trophy.is-explorer { --ql-t: var(--color-cyan); }
+.ql-vic-trophy-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: var(--ql-t);
+  background: color-mix(in srgb, var(--ql-t) 18%, transparent);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--ql-t) 35%, transparent);
+}
+.ql-vic-trophy-icon svg { width: 18px; height: 18px; }
+.ql-vic-trophy-text { min-width: 0; }
+.ql-vic-trophy-name { font-weight: 700; color: var(--text-normal); }
+.ql-vic-trophy-desc { font-size: var(--font-ui-smaller); color: var(--text-muted); }
+
+/* Loot */
+.ql-vic-loot { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.ql-vic-loot li { display: flex; align-items: flex-start; gap: 8px; padding: 2px 0; }
+.ql-vic-loot-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--ql-color, var(--color-green));
+}
+.ql-vic-loot-check svg { width: 12px; height: 12px; stroke-width: 3; }
+.ql-vic-loot-text { overflow-wrap: anywhere; }
+.ql-vic-loot-more { padding-left: 26px !important; color: var(--text-muted); font-size: var(--font-ui-small); }
+
+.ql-vic-line {
+  margin: 20px 0 0;
+  padding: 8px 14px;
+  text-align: left;
+  font-style: italic;
+  color: var(--text-muted);
+  border-left: 3px solid var(--ql-rank);
+  background: var(--background-secondary);
+  border-radius: 0 var(--radius-m) var(--radius-m) 0;
+}
+
+/* Rest day */
+.ql-vic-rest { padding: 28px 0 8px; }
+.ql-vic-rest-icon { display: inline-flex; color: var(--text-muted); }
+.ql-vic-rest-icon svg { width: 44px; height: 44px; }
+.ql-vic-rest-text { margin-top: 6px; color: var(--text-muted); }
+
+.ql-vic-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: center;
+  margin-top: 18px;
+  padding: 12px 0 calc(16px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(transparent, var(--background-primary) 40%);
+}
+.ql-vic-continue { min-width: 180px; min-height: 40px; font-weight: 700; }
+
+.ql-day-summary-btn:hover { color: var(--color-yellow); }
+
+@keyframes ql-vic-rise { from { opacity: 0; transform: translateY(12px); } }
+@keyframes ql-vic-pop { from { opacity: 0; transform: scale(0.4); } }
+@keyframes ql-vic-slam { 0% { opacity: 0; transform: scale(2.6) rotate(-14deg); } 70% { opacity: 1; } }
+@keyframes ql-vic-fade { from { opacity: 0; } }
+@keyframes ql-vic-spin { to { transform: rotate(360deg); } }
+@keyframes ql-vic-shine { 0% { background-position: 130% 0; } 45%, 100% { background-position: -130% 0; } }
+@keyframes ql-vic-grow { from { transform: scaleX(0); } }
+@keyframes ql-vic-bump { 50% { transform: scale(1.18); } }
+
+/* ------------------------------------------------------------------ work mode */
+.ql-area-switch { flex: none; }
+.ql-unplanned-btn { color: var(--color-yellow); }
+.ql-area-fold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: auto;
+  min-height: 36px;
+  padding: 6px var(--size-4-3);
+  border: 1px dashed var(--ql-border);
+  border-radius: var(--radius-m);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  text-align: left;
+}
+.ql-area-fold:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+.ql-area-fold-icon, .ql-area-fold-go { display: flex; flex: none; }
+.ql-area-fold-icon svg, .ql-area-fold-go svg { width: 14px; height: 14px; }
+.ql-area-fold-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ql-area-note { font-size: var(--font-ui-small); color: var(--text-faint); padding: 0 var(--size-4-1); }
+.ql-hcard-badge {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+  color: var(--ql-color, var(--interactive-accent));
+  background: color-mix(in srgb, var(--ql-color, var(--interactive-accent)) 14%, transparent);
+}
+.ql-cal-workband {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: color-mix(in srgb, var(--interactive-accent) 5%, transparent);
+  border-top: 1px dashed color-mix(in srgb, var(--interactive-accent) 25%, transparent);
+  border-bottom: 1px dashed color-mix(in srgb, var(--interactive-accent) 25%, transparent);
+  pointer-events: none;
+}
+.ql-cal-dayoff { font-size: var(--font-ui-smaller); color: var(--text-accent); }
+.ql-cal-dayhead.has-menu { cursor: context-menu; }
+.ql-weekday-picks, .ql-toggle-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.ql-weekday-pick, .ql-toggle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: auto;
+  min-width: 2.6em;
+  justify-content: center;
+  padding: 3px 10px;
+  border: 1px solid var(--ql-border);
+  border-radius: 999px;
+  background: var(--background-primary);
+  box-shadow: none;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+.ql-weekday-pick.is-active, .ql-toggle-chip.is-active {
+  border-color: var(--interactive-accent);
+  color: var(--text-normal);
+  background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-primary));
+}
+.ql-ritual-slip { display: block; font-size: var(--font-ui-smaller); color: var(--text-accent); }
+.ql-split-part.is-work { background: var(--interactive-accent); }
+.ql-split-part.is-life { background: var(--color-green); }
+.ql-input-group { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: var(--font-ui-smaller); font-weight: var(--font-semibold); color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.ql-input-group-icon { display: flex; }
+.ql-input-group-icon svg { width: 12px; height: 12px; }
+.ql-review-sub { margin-top: var(--size-4-2); font-size: var(--font-ui-small); font-weight: var(--font-semibold); color: var(--text-muted); }
+.ql-review-fires { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.ql-review-fires li { display: flex; justify-content: space-between; gap: 8px; font-size: var(--font-ui-small); }
+.ql-qgrid-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; font-size: var(--font-ui-small); font-weight: var(--font-semibold); color: var(--text-muted); }
+.ql-qgrid-head-icon { display: flex; }
+.ql-qgrid-head-icon svg { width: 14px; height: 14px; }
+.ql-qgrid + .ql-qgrid { margin-top: var(--ql-gap); }
+.ql-modal-intro { margin-bottom: var(--size-4-2); }
+.ql-capturebar:has(.is-unplanned) { grid-template-columns: 1fr 1.4fr 1fr 1fr; }
+@media (hover: none) {
+  .ql-weekday-pick, .ql-toggle-chip, .ql-area-fold { min-height: 44px; }
+}
+
+/* ---------------------------------------------------------------- week goals */
+.ql-ritual-goal { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.ql-ritual-goal-n, .ql-goal-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6em;
+  height: 1.6em;
+  border-radius: 999px;
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  background: var(--background-modifier-hover);
+}
+.ql-ritual-goal-text { flex: 1 1 16em; width: auto; min-width: 0; }
+.ql-ritual-goal-quest { flex: 0 1 12em; min-width: 0; }
+.ql-ritual-goal-block { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 4px; border-top: 1px solid var(--ql-border); }
+.ql-ritual-goal-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-weight: var(--font-medium); }
+.ql-ritual-goal-icon, .ql-task-goal { display: inline-flex; flex: none; color: var(--ql-color, var(--text-accent)); }
+.ql-ritual-goal-icon svg { width: 14px; height: 14px; }
+.ql-ritual-goals-moved { color: var(--text-normal); }
+
+.ql-goals { display: flex; flex-direction: column; gap: 4px; }
+.ql-goal { display: flex; flex-direction: column; gap: 4px; border-radius: var(--ql-radius); }
+.ql-goal-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 6px 8px; border-radius: var(--ql-radius); min-width: 0; }
+.ql-goal-row[role="button"] { cursor: pointer; }
+.ql-goal-row[role="button"]:hover { background: var(--background-modifier-hover); }
+.ql-goal .ql-goal-mark { color: var(--ql-color, var(--text-muted)); background: color-mix(in srgb, var(--ql-color, var(--text-muted)) 14%, transparent); }
+.ql-goal-mark svg { width: 12px; height: 12px; }
+.ql-goal-text { flex: 1 1 12em; min-width: 0; display: flex; flex-direction: column; }
+.ql-goal-title { overflow-wrap: anywhere; }
+.ql-goal.is-done .ql-goal-title { color: var(--text-muted); }
+.ql-goal-meta { display: flex; align-items: center; gap: 6px; font-size: var(--font-ui-smaller); color: var(--text-faint); }
+.ql-goal-meta .ql-dot { background: var(--ql-color); }
+.ql-goal-progress { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-width: 7em; }
+.ql-goal-progress .ql-bar { flex: 1; min-width: 4em; }
+.ql-goal-body { display: flex; flex-direction: column; gap: 6px; padding: 0 8px 6px 2.6em; }
+.ql-goal-status { flex: none; }
+.ql-goal-tip { padding: 0 8px 0 2.6em; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.ql-goals-review .ql-goal + .ql-goal { border-top: 1px solid var(--ql-border); padding-top: 4px; }
+.ql-goals-review .ql-goal > .ql-list { padding-left: 2.6em; }
+.ql-goal-time { font-size: var(--font-ui-small); color: var(--text-muted); }
+.ql-task-goal { margin-right: 4px; vertical-align: -2px; }
+.ql-task-goal svg { width: 13px; height: 13px; }
+.ql-w-narrow .ql-goal-body, .ql-w-narrow .ql-goal-tip, .ql-w-narrow .ql-goals-review .ql-goal > .ql-list { padding-left: 8px; }

@@ -1,7 +1,7 @@
 // Stage edits the UI needs, composed from the writers in stages.ts. Pure, no Obsidian imports.
 import { bare, codeMask, splitLines } from "./lines";
 import type { Stage } from "./model";
-import { currentStage, moveStage, moveTaskToStage, parseStages, removeStage, setStageDates, startCurrentStage, type SectionNames } from "./stages";
+import { currentStage, isActiveStage, moveStage, moveTaskToStage, parseStages, removeStage, setStageDates, startCurrentStage, type SectionNames } from "./stages";
 
 const OPEN_RE = /^\s*[-*+] \[ \] /;
 const ANY_RE = /^\s*[-*+] \[.\] /;
@@ -47,7 +47,7 @@ export function openTaskCount(content: string, index: number): number {
 
 /**
  * Mark stage `index` as reached today. Its open tasks move to the next unreached stage ("next"; loose when there is
- * none) or to the Tasks section ("loose"). Then the new current stage gets 🛫 today unless it has one.
+ * none) or to the Tasks section ("loose"). When no other stage stays active, the next one gets 🛫 today.
  */
 export function reachStage(content: string, index: number, today: string, openTasks: "next" | "loose", names: SectionNames = { stages: "Stages", tasks: "Tasks" }): string {
   const stages = parseStages(content);
@@ -97,7 +97,7 @@ export function nameTaken(stages: Pick<Stage, "index" | "name">[], name: string,
   return stages.some((s) => s.index !== exceptIndex && key(s.name) === k);
 }
 
-/** True when stage `index` is the current one (first without ✅). */
+/** True when stage `index` is active (see activeStages); several can be. */
 export function isCurrent(stages: Stage[], index: number): boolean {
-  return currentStage(stages)?.index === index;
+  return isActiveStage(stages, index);
 }

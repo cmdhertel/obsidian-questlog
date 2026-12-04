@@ -1,7 +1,7 @@
 // Reads and writes quests, the Other inbox, day logs and reviews as Markdown notes, and keeps an in-memory index.
 import { App, Events, TFile, TFolder, normalizePath } from "obsidian";
 import type { QuestlogSettings } from "../settings";
-import { t, variants } from "../i18n";
+import { t, variants, type Key } from "../i18n";
 import { fmtClock, isoDay, isoWeek } from "./dates";
 import { formatBreak, parseBreaks } from "./gaps";
 import * as md from "./markdown";
@@ -17,6 +17,8 @@ import { CHECKIN_HEADINGS, checkinLine, type CheckinAction } from "./checkin";
 import { parsePeriodId, type Period } from "./periods";
 import { moduleOn } from "./modules";
 import type { DayLog, Quest, QuestStatus, Review, Session, Span, Task, VisionNote } from "./model";
+import * as wk from "./work";
+import * as wg from "./weekgoals";
 
 export const PALETTE = ["#7c6cf0", "#2f9e8f", "#e0823d", "#d04f7a", "#4a90d9", "#8a9a3b", "#b4637a", "#c9a227"];
 /** Basename of the inbox note for non-quest tasks; sessions link to it as [[Other]]. */
@@ -24,7 +26,7 @@ export const OTHER = "Other";
 export const OTHER_COLOR = "var(--text-faint)";
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 export type SessionInput = Pick<Session, "day" | "start" | "end" | "taskText" | "quest" | "taskId"> & { note?: string; habitId?: string };
-export type QuestPatch = Partial<Pick<Quest, "name" | "why" | "weeklyHours" | "color" | "icon" | "status" | "order">>;
+export type QuestPatch = Partial<Pick<Quest, "name" | "why" | "weeklyHours" | "color" | "icon" | "status" | "order" | "area">>;
 
 export class QuestStore extends Events {
   quests: Quest[] = [];
@@ -74,7 +76,7 @@ export class QuestStore extends Events {
 
   private emptyOther(): Quest {
     return {
-      path: this.otherPath, name: OTHER, kind: "other", status: "active", color: OTHER_COLOR,
+      path: this.otherPath, name: OTHER, kind: "other", area: "life", status: "active", color: OTHER_COLOR,
       icon: "inbox", why: "", weeklyHours: 0, order: 0, tasks: [], stages: [], habits: [], inactive: [], created: null, checkedIn: null, paused: null, finished: null,
     };
   }
@@ -153,6 +155,9 @@ export class QuestStore extends Events {
         dayClosed: fmClock(fm.day_closed),
         closingLine: md.readSectionText(content, closingHeadings()),
         habitLog: hb.parseHabitLog(content),
+        dayOff: wk.parseDayOff(fm.day_off),
+        workHours: wk.parseWorkHours(fm.work_hours),
+        blocker: typeof fm.blocker === "string" ? fm.blocker.trim() : "",
       });
     } else if (kind === "review") {
       // Weeks, months, quarters and years, by file name; anything else in the folder is left alone.
@@ -166,6 +171,9 @@ export class QuestStore extends Events {
         week: week ? f.basename : "",
         answers: readAnyAnswers(content),
         planHours: week ? parsePlanHours(fm.plan_hours) : null,
+        lifeDays: week ? wk.parseLifeDays(fm.life_days) : null,
+        workFocus: week ? arr(fm.work_focus) : [],
+        weekGoals: week ? wg.parseWeekGoals(fm.week_goals) : [],
       });
     }
   }
@@ -177,6 +185,7 @@ export class QuestStore extends Events {
       path: f.path,
       name: f.basename,
       kind: "quest",
+      area: wk.parseArea(fm.area),
       status,
       color: typeof fm.color === "string" && fm.color ? fm.color : (PALETTE[idx] ?? "#7c6cf0"),
       icon: typeof fm.icon === "string" && fm.icon ? fm.icon : "flag",
@@ -232,6 +241,92 @@ export class QuestStore extends Events {
   }
   isQuestWork(name: string): boolean {
     return name !== OTHER;
+  }
+
+  // ------------------------------------------------------------ work and life
+
+  /** The work settings; `enabled` false means work mode is off. */
+  get work(): wk.WorkSettings {
+    return this.settings().work;
+  }
+  workOn(): boolean {
+    return this.settings().work.enabled;
+  }
+  /** Work or life for a quest name (life for unknown names); "other" for the inbox. */
+  areaOf(name: string): wk.Area | "other" {
+    if (name === OTHER) return "other";
+    return this.quest(name)?.area ?? "life";
+  }
+  isWorkQuest(q: Quest): boolean {
+    return q.kind === "quest" && q.area === "work";
+  }
+  /** Active quests of an area (work mode on), else all active quests. */
+  activeIn(area: wk.Area): Quest[] {
+    return this.activeQuests().filter((q) => q.area === area);
+  }
+  dayWork(day: string): wk.DayWork {
+    const d = this.days.get(day);
+    return { dayOff: d?.dayOff ?? null, workHours: d?.workHours ?? null };
+  }
+  isWorkday(day: string): boolean {
+    return this.workOn() && wk.isWorkday(day, this.work, this.dayWork(day));
+  }
+  /** Minutes of work a day asks for (0 with work mode off). */
+  dayTarget(day: string): number {
+    return this.workOn() ? wk.dayTarget(day, this.work, this.dayWork(day)) : 0;
+  }
+  /** The usual work window of a workday; null on other days or with work mode off. */
+  workWindow(day: string): Span | null {
+    return this.workOn() ? wk.workWindow(day, this.work, this.dayWork(day)) : null;
+  }
+  /** Sessions of work quests. */
+  workSessions(days: string[]): Session[] {
+    return this.sessions(days).filter((s) => this.areaOf(s.quest) === "work");
+  }
+  /** Days a task was planned on. */
+  plannedCount(id: string): number {
+    return wk.plannedCount(this.planDays(), id);
+  }
+
+  /** Write `day_off` (null removes it). */
+  async setDayOff(day: string, kind: wk.DayOff | null): Promise<void> {
+    const f = await this.dayFile(day);
+    await this.app.fileManager.processFrontMatter(f, (fm: Record<string, unknown>) => {
+      if (kind) fm.day_off = kind;
+      else delete fm.day_off;
+    });
+    const d = this.days.get(day) ?? emptyDay(f.path, day);
+    d.dayOff = kind;
+    this.days.set(day, d);
+    this.trigger("changed");
+  }
+
+  /** Write `work_hours` (null removes it). */
+  async setWorkHours(day: string, hours: number | null): Promise<void> {
+    const f = await this.dayFile(day);
+    await this.app.fileManager.processFrontMatter(f, (fm: Record<string, unknown>) => {
+      if (hours === null) delete fm.work_hours;
+      else fm.work_hours = hours;
+    });
+    const d = this.days.get(day) ?? emptyDay(f.path, day);
+    d.workHours = hours;
+    this.days.set(day, d);
+    this.trigger("changed");
+  }
+
+  /** Write `blocker` (empty removes it). */
+  async setBlocker(day: string, text: string): Promise<void> {
+    const one = text.replace(/\s*\r?\n\s*/g, " ").trim();
+    const d = this.days.get(day);
+    if (!one && !d?.blocker) return;
+    const f = await this.dayFile(day);
+    await this.app.fileManager.processFrontMatter(f, (fm: Record<string, unknown>) => {
+      if (one) fm.blocker = one;
+      else delete fm.blocker;
+    });
+    const cur = this.days.get(day) ?? emptyDay(f.path, day);
+    cur.blocker = one;
+    this.days.set(day, cur);
   }
   sessions(days: string[]): Session[] {
     return days.flatMap((d) => this.days.get(d)?.sessions ?? []);
@@ -430,7 +525,7 @@ export class QuestStore extends Events {
     return clean;
   }
 
-  async createQuest(v: { name: string; why: string; weeklyHours: number; color?: string; icon?: string }): Promise<TFile> {
+  async createQuest(v: { name: string; why: string; weeklyHours: number; color?: string; icon?: string; area?: wk.Area }): Promise<TFile> {
     const clean = this.cleanName(v.name);
     await this.ensureFolder(this.questsDir);
     const path = `${this.questsDir}/${clean}.md`;
@@ -444,6 +539,7 @@ export class QuestStore extends Events {
       `weekly_hours: ${v.weeklyHours || 0}`,
       ...(v.color ? [`color: "${v.color}"`] : []),
       ...(v.icon ? [`icon: ${v.icon}`] : []),
+      ...(v.area === "work" ? ["area: work"] : []),
       `order: ${order}`,
       `created: ${isoDay(new Date())}`,
       "---",
@@ -467,6 +563,8 @@ export class QuestStore extends Events {
         applyStatus(fm, from, patch.status, isoDay(new Date()), quest.habits.length > 0);
       }
       if (patch.order !== undefined) fm.order = patch.order;
+      if (patch.area === "work") fm.area = "work";
+      else if (patch.area === "life") delete fm.area;
     });
     if (patch.name !== undefined && patch.name.trim() !== quest.name) {
       const newName = this.cleanName(patch.name);
@@ -495,9 +593,12 @@ export class QuestStore extends Events {
     }
   }
 
-  /** Rename the quest's key in `plan_hours` of every week note that has it. */
+  /** Rename the quest's key in `plan_hours` of every week note that has it, and the quest of its week goals. */
   async renamePlanKey(from: string, to: string): Promise<void> {
     for (const r of this.reviews.values()) {
+      if (r.weekGoals.some((g) => g.quest === from)) {
+        await this.saveWeekGoals(r.week, r.weekGoals.map((g) => (g.quest === from ? { ...g, quest: to } : g)));
+      }
       if (!r.planHours || !(from in r.planHours)) continue;
       const f = this.app.vault.getAbstractFileByPath(r.path);
       if (!(f instanceof TFile)) continue;
@@ -557,21 +658,22 @@ export class QuestStore extends Events {
     }
   }
 
-  async addTask(quest: Quest, text: string): Promise<string> {
+  /** Add an open task: to `stage` when given, else to the first active stage, else to the Tasks section. */
+  async addTask(quest: Quest, text: string, stage?: st.StageRef): Promise<string> {
     const id = md.newId();
     const f = await this.questFile(quest);
     const line = md.taskLine(text, id);
     await this.app.vault.process(f, (c) => {
-      const cur = quest.kind === "other" ? null : st.currentStage(st.parseStages(c));
-      return cur ? st.addTaskToStage(c, cur.index, line, this.sectionNames()) : md.appendToSection(c, t("md.tasks"), line);
+      const at = quest.kind === "other" ? null : stage ? this.stageAt(c, stage) : st.currentStage(st.parseStages(c))?.index ?? null;
+      return at !== null ? st.addTaskToStage(c, at, line, this.sectionNames()) : md.appendToSectionAny(c, headings("md.tasks"), line);
     });
     await this.refreshQuest(quest, f);
     return id;
   }
 
   /** Add a task and schedule it on a day (or keep it in the backlog with `day = null`). */
-  async addTaskTo(quest: Quest, text: string, day: string | null, pos: plan.Position = "bottom"): Promise<string> {
-    const id = await this.addTask(quest, text);
+  async addTaskTo(quest: Quest, text: string, day: string | null, pos: plan.Position = "bottom", stage?: st.StageRef): Promise<string> {
+    const id = await this.addTask(quest, text, stage);
     const task = this.task(id);
     if (task && day) await this.moveToDay(task, day, pos);
     return id;
@@ -665,6 +767,16 @@ export class QuestStore extends Events {
     await this.editStages(quest, (c) => se.reachStage(c, this.stageAt(c, stage), isoDay(new Date()), openTasks, this.sectionNames()));
   }
 
+  /** 🛫 today: the stage runs next to the ones already active. */
+  async startStage(quest: Quest, stage: st.StageRef): Promise<void> {
+    await this.editStages(quest, (c) => st.startStage(c, this.stageAt(c, stage), isoDay(new Date())));
+  }
+
+  /** Remove 🛫 from an active stage while another one stays active. */
+  async unstartStage(quest: Quest, stage: st.StageRef): Promise<void> {
+    await this.editStages(quest, (c) => st.unstartStage(c, this.stageAt(c, stage)));
+  }
+
   async reopenStage(quest: Quest, stage: st.StageRef): Promise<void> {
     await this.editStages(quest, (c) => st.reopenStage(c, this.stageAt(c, stage)));
   }
@@ -683,6 +795,31 @@ export class QuestStore extends Events {
       if (line < 0) throw new Error(t("stage.gone"));
       return st.moveTaskToStage(c, line, target === "loose" ? "loose" : this.stageAt(c, target), this.sectionNames());
     });
+  }
+
+  /**
+   * Move an open or done task (with its indented lines) to another quest: into its current stage, else its Tasks
+   * section. The id stays, so plans and logged sessions keep pointing at it; old sessions keep their quest.
+   */
+  async moveTaskToQuest(task: Task, target: Quest): Promise<void> {
+    const from = this.questOf(task);
+    if (!from) throw new Error(t("stage.gone"));
+    if (from.path === target.path) return;
+    const source = this.file(task.questPath);
+    const content = await this.app.vault.read(source);
+    const line = md.locateTask(content, task);
+    const taken = line < 0 ? null : st.takeTaskBlock(content, line);
+    if (!taken) throw new Error(t("stage.gone"));
+    const tf = await this.questFile(target);
+    // Into the target first: if that fails, the task is still where it was.
+    await this.app.vault.process(tf, (c) => st.insertTaskBlock(c, taken.block, this.sectionNames()));
+    await this.app.vault.process(source, (c) => {
+      const at = md.locateTask(c, task);
+      const again = at < 0 ? null : st.takeTaskBlock(c, at);
+      return again ? again.content : c;
+    });
+    await this.refreshQuest(from, source);
+    await this.refreshQuest(target, tf);
   }
 
   // ------------------------------------------------------------ habits
@@ -789,13 +926,13 @@ export class QuestStore extends Events {
 
   async addSession(s: SessionInput): Promise<void> {
     const f = await this.dayFile(s.day);
-    await this.app.vault.process(f, (c) => md.insertSession(c, t("md.sessions"), s));
+    await this.app.vault.process(f, (c) => md.insertSession(c, headings("md.sessions"), s));
   }
 
   async updateSession(old: Session, s: SessionInput): Promise<void> {
     if (old.day === s.day) {
       const f = this.file(this.days.get(old.day)?.path ?? "");
-      await this.app.vault.process(f, (c) => md.replaceSession(c, t("md.sessions"), this.sessionLine(c, old), s));
+      await this.app.vault.process(f, (c) => md.replaceSession(c, headings("md.sessions"), this.sessionLine(c, old), s));
     } else {
       await this.deleteSession(old);
       await this.addSession(s);
@@ -882,6 +1019,69 @@ export class QuestStore extends Events {
     return typeof h === "number" && Number.isFinite(h) ? h : quest.weeklyHours;
   }
 
+  /** Write `life_days` of a week note: weekdays per life quest; an empty map removes the key. */
+  async saveLifeDays(week: string, days: Record<string, number[]>): Promise<void> {
+    const f = await this.reviewFile(week);
+    const clean = Object.fromEntries(Object.entries(days).filter(([, d]) => d.length));
+    await this.app.fileManager.processFrontMatter(f, (fm: Record<string, unknown>) => {
+      if (Object.keys(clean).length) fm.life_days = Object.fromEntries(Object.entries(clean).map(([k, d]) => [k, wk.lifeDaysValue(d)]));
+      else delete fm.life_days;
+    });
+    const r = this.reviews.get(week);
+    const value = Object.keys(clean).length ? clean : null;
+    if (r) r.lifeDays = value;
+    else this.reviews.set(week, { ...emptyWeek(f.path, week), lifeDays: value });
+  }
+
+  /** Write `week_goals` of a week note (created if missing); an empty list removes the key. */
+  async saveWeekGoals(week: string, goals: wg.WeekGoal[]): Promise<void> {
+    const clean = wg.cleanGoals(goals);
+    const f = await this.reviewFile(week);
+    await this.app.fileManager.processFrontMatter(f, (fm: Record<string, unknown>) => {
+      if (clean.length) fm.week_goals = wg.weekGoalsValue(clean);
+      else delete fm.week_goals;
+    });
+    const r = this.reviews.get(week);
+    if (r) r.weekGoals = clean;
+    else this.reviews.set(week, { ...emptyWeek(f.path, week), weekGoals: clean });
+  }
+
+  /** Put a task under goal `index` of `week` (from the task menu), or under none with -1. */
+  async setTaskGoal(task: Task, week: string, index: number): Promise<void> {
+    const id = await this.ensureId(task);
+    await this.saveWeekGoals(week, wg.assignTask(this.weekGoals(week), id, index));
+  }
+
+  weekGoals(week: string): wg.WeekGoal[] {
+    return this.reviews.get(week)?.weekGoals ?? [];
+  }
+
+  /** The goal of `week` a task leads to, or null. */
+  goalOf(task: Task, week: string): wg.WeekGoal | null {
+    const goals = this.weekGoals(week);
+    return goals[wg.goalIndexOf(goals, task.id)] ?? null;
+  }
+
+  /** Done state of a task by id; null when it no longer exists. */
+  taskDone = (id: string): boolean | null => {
+    const x = this.task(id);
+    return x ? x.done : null;
+  };
+
+  /** The quests that matter most in a week: `work_focus`, then the quests of the week goals. */
+  weekFocus(week: string): string[] {
+    const r = this.reviews.get(week);
+    return [...new Set([...(r?.workFocus ?? []), ...wg.goalQuests(r?.weekGoals ?? [])])];
+  }
+
+  /** Life quests set aside for a day: those whose `life_days` of the day's week list its weekday. */
+  lifeSlotsOn(day: string): string[] {
+    const map = this.reviews.get(isoWeek(day))?.lifeDays;
+    if (!map) return [];
+    const wd = new Date(`${day}T12:00:00`).getDay();
+    return Object.entries(map).filter(([, d]) => d.includes(wd)).map(([name]) => name);
+  }
+
   planHours(week: string): Record<string, number> | null {
     return this.reviews.get(week)?.planHours ?? null;
   }
@@ -894,14 +1094,14 @@ export class QuestStore extends Events {
     });
     const r = this.reviews.get(week);
     if (r) r.planHours = { ...hours };
-    else this.reviews.set(week, { path: f.path, id: week, period: "week", week, answers: {}, planHours: { ...hours } });
+    else this.reviews.set(week, { ...emptyWeek(f.path, week), planHours: { ...hours } });
   }
 
   // ------------------------------------------------------------ review
 
   async saveReview(week: string, answers: [string, string][], summary: Record<string, number | string>): Promise<TFile> {
     const f = await this.reviewFile(week);
-    await this.app.vault.process(f, (c) => md.writeAnswers(c, t("md.reflection"), answers));
+    await this.app.vault.process(f, (c) => md.writeAnswers(c, md.sectionHeading(c, headings("md.reflection")), answers));
     await this.app.fileManager.processFrontMatter(f, (fm: Record<string, unknown>) => {
       Object.assign(fm, summary);
     });
@@ -911,7 +1111,7 @@ export class QuestStore extends Events {
   /** Save a month, quarter or year review: answers under the reflection heading, `period` and the summary up front. */
   async savePeriodReview(id: string, period: Exclude<Period, "week">, answers: [string, string][], summary: Record<string, number | string>): Promise<TFile> {
     const f = await this.reviewFileFor(id, period);
-    await this.app.vault.process(f, (c) => md.writeAnswers(c, t("md.reflection"), answers));
+    await this.app.vault.process(f, (c) => md.writeAnswers(c, md.sectionHeading(c, headings("md.reflection")), answers));
     await this.app.fileManager.processFrontMatter(f, (fm: Record<string, unknown>) => {
       fm.type = "questlog-review";
       fm.period = period;
@@ -936,6 +1136,11 @@ function readAnyAnswers(content: string): Record<string, string> {
   return {};
 }
 
+/** A section's heading in every language, the current one first (the one a new section gets). */
+function headings(key: Key): string[] {
+  return [...new Set([t(key), ...variants(key)])];
+}
+
 /** Closing-line headings in every language, current first. */
 function closingHeadings(): string[] {
   return [...new Set([t("md.closingLine"), ...variants("md.closingLine")])];
@@ -945,8 +1150,13 @@ function clock(v: number | null | undefined): string | null | undefined {
   return v === null || v === undefined ? v : fmtClock(v);
 }
 
+/** A week note known only by its path, before any of its fields are read or written. */
+function emptyWeek(path: string, week: string): Review {
+  return { path, id: week, period: "week", week, answers: {}, planHours: null, lifeDays: null, workFocus: [], weekGoals: [] };
+}
+
 function emptyDay(path: string, day: string): DayLog {
-  return { path, day, plan: [], breaks: [], sessions: [], dayStarted: null, oneThing: "", dayClosed: null, closingLine: "", habitLog: {} };
+  return { path, day, plan: [], breaks: [], sessions: [], dayStarted: null, oneThing: "", dayClosed: null, closingLine: "", habitLog: {}, dayOff: null, workHours: null, blocker: "" };
 }
 
 /**

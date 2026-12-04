@@ -1,6 +1,6 @@
 // Close the day (#20): gaps, what got done, one sentence, leftovers. Steps without content are left out;
 // every step can be skipped. Works on today or yesterday.
-import { addDays, fmtClock, fmtDuration, minutesOfDay, parseDay } from "../../data/dates";
+import { addDays, fmtClock, fmtDuration, isoWeek, minutesOfDay, parseDay } from "../../data/dates";
 import type { Gap } from "../../data/gaps";
 import type { Task } from "../../data/model";
 import { closeTime } from "../../data/rituals";
@@ -9,12 +9,16 @@ import { fmtDate, t } from "../../i18n";
 import type { Ctx } from "../ctx";
 import { act, button, questIcon, questName, taskKey } from "../components";
 import { SessionModal } from "../modals";
+import { DaySummaryModal } from "../daysummary";
 import { dayGaps, gapSuggestionsFor } from "../timeline";
+import { isShutdown } from "../work";
+import { SLIP_AFTER } from "../../data/work";
 import { actionRow, closeRitual, dismissCard, goStep, groupName, notNow, ritualCard, stepHead, stepIndex } from "./frame";
 
 type Choice = "tomorrow" | "another" | "backlog" | "leave";
 const CHOICES: Choice[] = ["tomorrow", "another", "backlog", "leave"];
 const SENTENCE = "ritual:close:sentence";
+const BLOCKER = "ritual:close:blocker";
 const choiceKey = (task: Task) => `ritual:close:choice:${taskKey(task)}`;
 const dateKey = (task: Task) => `ritual:close:date:${taskKey(task)}`;
 
@@ -23,14 +27,20 @@ type Step = "gaps" | "done" | "sentence" | "leftovers";
 export function renderCloseDay(slot: HTMLElement, ctx: Ctx, day: string): void {
   const { store, today, state, plugin } = ctx;
   const isToday = day >= today;
+  // Work mode on a workday: the shutdown. Only work counts, and finishing turns Home to life.
+  const shutdown = isShutdown(store, day);
+  const isWork = (x: Task) => {
+    const q = store.questOf(x);
+    return !!q && store.isWorkQuest(q);
+  };
   const card = ritualCard(
     slot,
-    t(isToday ? "ritual.close.title" : "ritual.close.titleYesterday"),
+    shutdown ? t(isToday ? "ritual.shutdown.title" : "ritual.shutdown.titleYesterday") : t(isToday ? "ritual.close.title" : "ritual.close.titleYesterday"),
     fmtDate(parseDay(day), { weekday: "long", day: "numeric", month: "long" }),
   );
   const gaps = dayGaps(plugin, day);
-  const done = store.doneOn(day);
-  const left = store.leftoversOf(day, today);
+  const done = shutdown ? store.doneOn(day).filter(isWork) : store.doneOn(day);
+  const left = shutdown ? store.leftoversOf(day, today).filter(isWork) : store.leftoversOf(day, today);
   const steps: Step[] = [];
   if (gaps.length) steps.push("gaps");
   if (done.length) steps.push("done");
@@ -41,6 +51,7 @@ export function renderCloseDay(slot: HTMLElement, ctx: Ctx, day: string): void {
   const last = i === steps.length - 1;
 
   if (!state.drafts.has(SENTENCE)) state.drafts.set(SENTENCE, store.days.get(day)?.closingLine ?? "");
+  if (shutdown && !state.drafts.has(BLOCKER)) state.drafts.set(BLOCKER, store.days.get(day)?.blocker ?? "");
 
   if (step === "gaps") {
     stepHead(card, i, steps.length, t("ritual.close.gaps"));
@@ -49,7 +60,8 @@ export function renderCloseDay(slot: HTMLElement, ctx: Ctx, day: string): void {
     for (const g of gaps) gapRow(list, ctx, day, g);
   } else if (step === "done") {
     stepHead(card, i, steps.length, t("ritual.close.done"));
-    card.createDiv({ cls: "ql-ritual-intro", text: t("ritual.close.logged", { time: fmtDuration(totalMinutes(store.sessions([day]))) }) });
+    const logged = totalMinutes(shutdown ? store.workSessions([day]) : store.sessions([day]));
+    card.createDiv({ cls: "ql-ritual-intro", text: t("ritual.close.logged", { time: fmtDuration(logged) }) });
     const list = card.createDiv({ cls: "ql-ritual-list" });
     const byQuest = new Map<string, Task[]>();
     for (const x of done) {
@@ -69,6 +81,10 @@ export function renderCloseDay(slot: HTMLElement, ctx: Ctx, day: string): void {
       const ul = g.createEl("ul", { cls: "ql-ritual-done-list" });
       for (const x of tasks) ul.createEl("li", { text: x.text });
     }
+    // Which week goals today moved forward.
+    const ids = new Set(done.map((x) => x.id).filter(Boolean));
+    const moved = store.weekGoals(isoWeek(day)).filter((g) => g.tasks.some((id) => ids.has(id)));
+    if (moved.length) card.createDiv({ cls: "ql-ritual-intro ql-ritual-goals-moved", text: t("goals.movedToday", { goals: moved.map((g) => g.text).join(" · ") }) });
   } else if (step === "sentence") {
     stepHead(card, i, steps.length, t("ritual.close.sentence"));
     const id = groupName("close-sentence");
@@ -86,6 +102,13 @@ export function renderCloseDay(slot: HTMLElement, ctx: Ctx, day: string): void {
       update();
     };
     // Enter does not submit: it is a text field, and newlines become spaces when stored.
+    if (shutdown) {
+      const bid = groupName("close-blocker");
+      card.createEl("label", { cls: "ql-ritual-label", text: t("ritual.shutdown.blockerLabel"), attr: { for: bid } });
+      const input = card.createEl("input", { type: "text", cls: "ql-ritual-input", attr: { id: bid, maxlength: "300", placeholder: t("ritual.shutdown.blockerPh") } });
+      input.value = state.drafts.get(BLOCKER) ?? "";
+      input.oninput = () => state.drafts.set(BLOCKER, input.value);
+    }
   } else {
     stepHead(card, i, steps.length, t("ritual.close.leftovers"));
     card.createDiv({ cls: "ql-ritual-intro", text: t("ritual.close.leftoversIntro") });
@@ -99,7 +122,7 @@ export function renderCloseDay(slot: HTMLElement, ctx: Ctx, day: string): void {
     // Every step is optional: Next never needs an answer, so there is no separate Skip.
     button(acts, t("ritual.next"), () => goStep(ctx, i + 1), { cta: true });
   } else {
-    button(acts, t("ritual.close.finish"), act(() => finish(ctx, day, left)), { cta: true });
+    button(acts, shutdown ? t("ritual.shutdown.finish") : t("ritual.close.finish"), act(() => finish(ctx, day, left, shutdown)), { cta: true });
   }
   notNow(acts, act(() => dismissCard(ctx, isToday ? "close-day" : "close-yesterday")));
 }
@@ -137,6 +160,9 @@ function leftoverRow(parent: HTMLElement, ctx: Ctx, day: string, x: Task, isToda
     meta.createSpan({ cls: "ql-dot", attr: { "aria-hidden": "true" } });
     meta.createSpan({ text: questName(q) });
   }
+  // A task that keeps moving on: worth splitting or putting back into the backlog.
+  const times = store.plannedCount(x.id);
+  if (times >= SLIP_AFTER) text.createSpan({ cls: "ql-ritual-slip", text: t("ritual.close.slipped", { n: times }) });
   const value = (state.drafts.get(choiceKey(x)) as Choice | undefined) ?? "leave";
   const name = groupName("close-left");
   const group = r.createDiv({ cls: "ql-radio-chips", attr: { role: "radiogroup", "aria-label": x.text } });
@@ -174,7 +200,7 @@ function leftoverRow(parent: HTMLElement, ctx: Ctx, day: string, x: Task, isToda
   if (value === "another") check();
 }
 
-async function finish(ctx: Ctx, day: string, left: Task[]): Promise<void> {
+async function finish(ctx: Ctx, day: string, left: Task[], shutdown: boolean): Promise<void> {
   const { store, state, today } = ctx;
   for (const x of left) {
     const c = (state.drafts.get(choiceKey(x)) as Choice | undefined) ?? "leave";
@@ -187,7 +213,18 @@ async function finish(ctx: Ctx, day: string, left: Task[]): Promise<void> {
   }
   const sentence = state.drafts.get(SENTENCE);
   if (sentence !== undefined) await store.setClosingLine(day, sentence);
+  if (shutdown) {
+    const blocker = state.drafts.get(BLOCKER);
+    if (blocker !== undefined) await store.setBlocker(day, blocker);
+  }
   const closed = closeTime(day, today, minutesOfDay(new Date()), store.sessions([day]));
   if (closed !== null) await store.updateDay(day, { dayClosed: closed });
-  closeRitual(ctx, t("ritual.close.closed"));
+  if (shutdown && day >= today) {
+    // Work is done for today: Home shows life now.
+    ctx.plugin.settings.homeArea = "life";
+    await ctx.plugin.saveSettings();
+  }
+  closeRitual(ctx, shutdown ? t("ritual.shutdown.closed") : t("ritual.close.closed"));
+  // The reward: the day's results screen.
+  new DaySummaryModal(ctx.plugin, day, shutdown ? "work" : undefined).open();
 }

@@ -13,6 +13,7 @@ import { fmtDate, t, weekdayShort } from "../../i18n";
 import type { Ctx } from "../ctx";
 import { renderPlanDayHabits, renderWeekGoals } from "../habits";
 import type { HabitFacts } from "../../data/habits";
+import { workWeekTarget } from "../work";
 import { addTaskField, button, dot, dropTarget, empty, iconButton, pageHead, questIcon, questName, revealClampButtons, segmented, taskRow } from "../components";
 
 /** Narrow panes fold a long backlog so the days stay close. */
@@ -37,11 +38,14 @@ export function renderPlan(el: HTMLElement, ctx: Ctx): void {
   const questMin = totalMinutes(sessions.filter((s) => store.isQuestWork(s.quest)));
   const target = weeklyTargetHours(plugin.settings, store.quests);
 
-  const actions = pageHead(
-    el,
-    single ? t("plan.titleDay") : t("plan.title"),
-    `${t("common.week")} ${isoWeek(days[0]!).replace(/^\d{4}-W0?/, "")} · ${target ? t("cal.ofTarget", { h: fmtHours(questMin), target: `${target}h` }) : fmtHours(questMin)}`,
-  );
+  const weekNo = `${t("common.week")} ${isoWeek(days[0]!).replace(/^\d{4}-W0?/, "")}`;
+  let sub = `${weekNo} · ${target ? t("cal.ofTarget", { h: fmtHours(questMin), target: `${target}h` }) : fmtHours(questMin)}`;
+  if (store.workOn()) {
+    const workMin = totalMinutes(store.workSessions(days));
+    const workTarget = workWeekTarget(store, days);
+    sub = `${weekNo} · ${t("area.work")} ${workTarget ? `${fmtHours(workMin)} / ${fmtHours(workTarget)}` : fmtHours(workMin)} · ${t("area.life")} ${fmtHours(totalMinutes(sessions) - workMin)}`;
+  }
+  const actions = pageHead(el, single ? t("plan.titleDay") : t("plan.title"), sub);
   const seg = segmented<PlanView>(
     actions,
     [

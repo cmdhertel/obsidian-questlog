@@ -9,7 +9,7 @@ import type { Ctx } from "../ctx";
 import { QuestModal } from "../modals";
 import type { ContinueTarget } from "../../data/lastwork";
 import { act, addTaskField, bar, button, dayHint, empty, headStat, iconButton, keyToggle, pageHead, pill, playButton, questIcon, sectionHead, segmented, statCard, taskRow } from "../components";
-import { addStageDialog, compassLine, renderStagePath, stageLabel } from "../stagepath";
+import { addStageDialog, cardCompass, renderStagePath, stageSummary } from "../stagepath";
 import { weekDotsView } from "../dots";
 import { isOn } from "../../settings";
 import { renderStory } from "../story";
@@ -67,8 +67,23 @@ export function renderQuests(el: HTMLElement, ctx: Ctx): void {
   );
 
   const list = state.questsMode === "active" ? live : done;
-  const grid = el.createDiv({ cls: "ql-qgrid" });
-  for (const q of list) card(grid, ctx, q, week.get(q.name) ?? 0, allTime.get(q.name) ?? 0, sessions.get(q.name) ?? []);
+  // Work mode: work quests first under their own heading, then life.
+  const groups: { label?: string; icon?: string; quests: Quest[] }[] = store.workOn()
+    ? [
+        { label: t("area.work"), icon: "briefcase", quests: list.filter((q) => q.area === "work") },
+        { label: t("area.life"), icon: "leaf", quests: list.filter((q) => q.area !== "work") },
+      ].filter((g) => g.quests.length)
+    : [{ quests: list }];
+  let grid = el.createDiv({ cls: "ql-qgrid" });
+  groups.forEach((g, i) => {
+    if (g.label) {
+      if (i > 0) grid = el.createDiv({ cls: "ql-qgrid" });
+      const h = grid.createDiv({ cls: "ql-qgrid-head" });
+      if (g.icon) setIcon(h.createSpan({ cls: "ql-qgrid-head-icon", attr: { "aria-hidden": "true" } }), g.icon);
+      h.createSpan({ text: g.label });
+    }
+    for (const q of g.quests) card(grid, ctx, q, week.get(q.name) ?? 0, allTime.get(q.name) ?? 0, sessions.get(q.name) ?? []);
+  });
   if (state.questsMode === "active") {
     const n = grid.createEl("button", { cls: "ql-qcard ql-qcard-new" });
     setIcon(n.createSpan({ cls: "ql-qcard-new-icon" }), "plus");
@@ -96,12 +111,8 @@ function card(parent: HTMLElement, ctx: Ctx, q: Quest, weekMin: number, allMin: 
   const on = ctx.plugin.settings;
   if (q.why && isOn(on, "vision")) c.createDiv({ cls: "ql-qcard-why", text: q.why });
   if (q.stages.length && isOn(on, "stages")) {
-    const cur = currentStage(q.stages);
-    c.createDiv({
-      cls: "ql-qcard-stage",
-      text: cur ? t("quest.stageOf", { i: cur.index + 1, n: q.stages.length, name: stageLabel(cur) }) : t("stage.allReached"),
-    });
-    if (cur) compassLine(c, ctx, q, cur, { actions: false });
+    c.createDiv({ cls: "ql-qcard-stage", text: stageSummary(q) });
+    cardCompass(c, ctx, q);
   }
 
   const openTasks = q.tasks.filter((x) => !x.done).length;

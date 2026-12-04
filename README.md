@@ -68,7 +68,7 @@ Questlog works offline. It makes no network requests, collects no data, and only
 | **Plan** | **Day** or **Week** (remembered; narrow panes start with Day). Week: a board with the backlog plus one column per day. Day: the backlog right beside one day, with a strip of the week's days above it; drop a task on a day in the strip to plan it there. Drag tasks between columns, use the task menu (**Move to**, which also works on touch), or the ☀ button on a backlog task to plan it for today in one click. Unfinished tasks of past days carry over to today by themselves. The backlog has a search field and one chip per quest; both only hide rows. On a wide pane narrower than the full week, the backlog folds into a rail on the left that opens as an overlay. |
 | **Calendar** | A **Week** view filled from your timer sessions, or a **Day** view: one day with a strip of the week's seven days and the day's sessions as a list next to (or under) the grid. The switch is remembered; until you pick one, narrow panes show the day and wider panes the week. Click an empty slot to add time, click a block or a list row to edit it. |
 | **Focus** | One task, a large clock with an optional time box (25 / 50 / 90 min), a session note, and the next tasks of the day. |
-| **Quests** | Quest cards with weekly progress, the current stage and a row of week dots; open one for its stage path or its story. Create quests; open one and use **⋯** to pause, finish, reorder or open its note. |
+| **Quests** | Quest cards with weekly progress, the active stages and a row of week dots; open one for its stage path or its story. Create quests; open one and use **⋯** to pause, finish, reorder or open its note. |
 | **Review** | The week in numbers: quest work vs. *Other*, hours per quest against target, a per-day chart, an 8-week trend, the done list, and the weekly questions. Switch to **Month**, **Quarter** or **Year** for the same frame over a longer range, each with its own questions (see below). |
 
 ![The Plan tab with a backlog and one column per day](images/plan.png)
@@ -92,10 +92,12 @@ Four short routines live on Home (each can be switched off under **Settings → 
 | --- | --- | --- |
 | **Start the day** | Mornings, until the day is started, while some task is open | Pick the one thing that matters today from today's tasks (or one suggestion per quest with nothing planned), optionally add more, then start the timer on it or just finish. |
 | **Close the day** | From 16:00 on a day with logged time; the next morning when yesterday has untracked gaps | Fill or wave off the gaps between sessions, look at what you finished, write one sentence about the day, and decide where open tasks go (tomorrow, another day, the backlog, or leave them). |
-| **Plan the week** | Once this week's review is answered, or on Monday | Hours per quest for this or next week (prefilled from last time), a look at each quest's current stage, and a day for the tasks of the current stages. |
+| **Plan the week** | Once this week's review is answered, or on Monday | Top-down: up to three week goals (open ones from last week can be carried over), the tasks that lead to each goal, then hours per quest for this or next week (prefilled from last time), a look at each quest's active stages, and a day for each task, goal tasks first. |
 | **Quest check-in** | When an active quest with an hour target has had no time for a few full weeks (setting, default 3) | Keep, pause, shrink the weekly hours, or finish the quest, with an optional note. |
 
 Each ritual is also a command, so you can open it at any time. **Not now** hides the line for the rest of the day (for the week planning: the week).
+
+**Week goals.** The goals of a week show on Home above the quest cards, each with its progress (tasks done of tasks); tap one to see its open tasks or add another. Goal tasks carry a 🎯 everywhere, and the task menu can put any open task under a goal. Close the day names the goals that moved forward. The week review starts with the goals: mark each one reached, partly or missed (a suggestion comes from its tasks), and see how much of the week's time went into goal tasks. Without goals, none of this appears.
 
 ## Habits
 
@@ -112,6 +114,20 @@ A habit is something you do again and again for a quest: journal every day, read
 
 Nothing is counted against you: there are no streaks to lose and no reminders. Opening a quest or a tab never writes to a note.
 
+## Work and life
+
+For a regular job next to your own quests. **Settings → Work → Separate work and life** switches it on; off, Questlog works as before and ignores every field below.
+
+- **Work quests**: in the quest dialog, set **Area** to *Work*. Use one work quest per project of your job; everything else is *Life* (Other counts as life too). **Move to quest…** in a task's menu moves a task, with its id, into another quest.
+- **The workday**: workdays (Mon–Fri), hours per workday (8) and the usual working hours (08:00–16:30). Days off and other hours are set per day in the Calendar (day view: the calendar icon; week view: right-click a day): vacation, sick, public holiday, time off in lieu, or a number of hours.
+- **Home** has a switch **Work · Life · All** (remembered, never automatic). *Work* shows the work quests (this week's focus first), today's work against the day's target and when you will be done at this pace. *Life* shows your own quests (those planned for today first), Other and their hours. The hidden area is one line that switches over.
+- **Gaps and the reminder** only look inside the usual working hours of a workday. Evenings and days off have no unlogged gaps.
+- **Shutdown** (*Feierabend* in German) replaces *Close the day* on workdays: it is offered once the day's hours are in or the usual end has passed, covers only work, asks for an optional blocker, marks tasks planned three times or more, and switches Home to *Life*.
+- **⚡ Unplanned**: one tap on Home, Focus, the phone bar or the command starts the timer on a few words (*Prod alert*). The session text starts with ⚡; Review shows the unplanned share and the list.
+- **Copy standup**: Yesterday / Today / Blockers as Markdown, from the last day with work, today's plan and the blocker line. **Copy weekly status** groups the week's work by project.
+- **Review**: work against the workweek, life against the life quests' hours, unplanned share, a Work · Life · Other split, hours grouped by area, the unplanned list and tasks that keep being planned again. Two more default questions, one per side.
+- **Plan the week** asks for the hours of the life quests and which evenings or weekend days each life quest gets. The quests of the week goals are the week's work focus: Home puts them first.
+
 ## Commands
 
 - **Open** and **Open <tab>**, one for each tab
@@ -124,6 +140,7 @@ Nothing is counted against you: there are no streaks to lose and no reminders. O
 - **Toggle zen mode**: only the task and the clock, inside the pane
 - **Toggle fullscreen mode**: the same, fullscreen (desktop)
 - **Start the day**, **Close the day**, **Plan the week**, **Quest check-in**
+- Work mode: **Log unplanned work**, **Copy standup**, **Copy weekly status**, **Show work on Home**, **Show life on Home**
 
 No command has a default hotkey; assign your own under **Settings → Hotkeys**.
 
@@ -172,7 +189,7 @@ icon: book-open
 - [x] Research ✅ 2026-11-19 🆔 p0a8mf
 ```
 
-**Stages** — a quest can be split into stages: `###` headings under `## Stages`, each with its tasks. 🛫 is the day a stage started, 📅 an optional target date, ✅ the day it was reached. The first stage without ✅ is the current one; new tasks go there. Tasks under `## Tasks` are loose tasks. Notes without a Stages section work as before.
+**Stages** — a quest can be split into stages: `###` headings under `## Stages`, each with its tasks. 🛫 is the day a stage started, 📅 an optional target date, ✅ the day it was reached. Every stage with 🛫 and without ✅ is active, so several stages can run in parallel; when none has 🛫, the first stage without ✅ is the active one. New tasks go to the first active stage, or to the stage whose field you type in. **⋯ → Start now** starts an upcoming stage next to the others, **Set aside** takes a started one back while another stays active. Reaching the last active stage starts the next one. Tasks under `## Tasks` are loose tasks. Notes without a Stages section work as before.
 
 ```markdown
 ## Stages
@@ -185,7 +202,7 @@ icon: book-open
 - [ ] Choose a title 🆔 t7g8h9
 ```
 
-On the quest page, the **Path** shows the stages as a line of nodes, the current stage open with its tasks, and the others folded. With a target date, a quiet line says how many days are left and, after a week with at least two done tasks, whether the recent pace fits. The **Story** reads the quest back week by week: stages started and reached, tasks done, session notes and the review answers that mention the quest. It is built from the notes and stores nothing.
+On the quest page, the **Path** shows the stages as a line of nodes, the active stages open with their tasks, and the others folded. With a target date, a quiet line says how many days are left and, after a week with at least two done tasks, whether the recent pace fits. The **Story** reads the quest back week by week: stages started and reached, tasks done, session notes and the review answers that mention the quest. It is built from the notes and stores nothing.
 
 **Other** — `Other.md` is the inbox for everything that is not quest work. Same task format, no frontmatter needed. Time spent on it counts as *Other*, not as quest work.
 
@@ -280,6 +297,42 @@ What you did lands in the day note, one line per habit under `## Habit Log`: the
 ## Sessions
 - 07:10–07:24 Journaling · [[Write the book]] 🆔 h-k3j9x2
 ```
+
+**Work and life** — all optional, and ignored with work mode off:
+
+```yaml
+# Quest
+area: work              # anything else, or no field, is life
+
+# Day note
+day_off: vacation       # vacation | sick | holiday | comp
+work_hours: 4           # this day's own target
+blocker: Waiting for DNS access
+
+# Week note (Reviews/2026-W49.md)
+life_days:
+  Spanish: [tue, thu]
+hours_work: 38.2        # with the review's summary
+hours_life: 4.5
+hours_unplanned: 9.1
+```
+
+**Week goals** — up to three, in the week note. `tasks` are the 🆔 ids of the task lines; `status` is set in the review. Older notes may still have `work_focus: [Client portal]`; it is read as before.
+
+```yaml
+# Week note (Reviews/2026-W49.md)
+week_goals:
+  - text: Release workflow is live in prod
+    quest: Platform Ops
+    tasks: [a1b2c3, d4e5f6]
+    status: reached       # reached | partly | missed
+  - text: Finish chapter 4      # a goal can be just a line of text
+goals: 2                 # with the review's summary
+goals_reached: 1
+hours_goals: 11.5
+```
+
+Unplanned sessions carry ⚡ at the start of their text, so the session line keeps its format: `- 10:46–11:20 ⚡ Prod alert · [[Platform Ops]] — PVC full`.
 
 **Check-ins** — a quest check-in appends one line to a `## Check-ins` section of the quest note and sets `checked_in` in its frontmatter. Pause and finish change `status`, shrink changes `weekly_hours`.
 

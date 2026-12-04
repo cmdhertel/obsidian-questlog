@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { resolveContinue, resolveContinueSession, type WorkLookup } from "../src/data/lastwork";
+import { currentQuest, resolveContinue, resolveContinueSession, type WorkLookup } from "../src/data/lastwork";
 import type { LastWork, Quest, Session, Task } from "../src/data/model";
 
 const mkTask = (id: string, text: string, done = false): Task => ({ id, text, done, doneDate: null, line: 0, questPath: "", stage: null, stageIndex: null });
 const mkQuest = (name: string, over: Partial<Quest> = {}): Quest => ({
-  path: `${name}.md`, name, kind: "quest", status: "active", color: "", icon: "", why: "",
+  path: `${name}.md`, name, kind: "quest", area: "life", status: "active", color: "", icon: "", why: "",
   weeklyHours: 0, order: 0, tasks: [], stages: [], habits: [], inactive: [], created: null, checkedIn: null, paused: null, finished: null, ...over,
 });
 
@@ -72,5 +72,18 @@ describe("resolveContinueSession", () => {
   it("gives none for paused or gone quests", () => {
     expect(resolveContinueSession(s("", "", "Garden"), lookup)).toEqual({ kind: "none" });
     expect(resolveContinueSession(s("", "Weed", "Gone"), lookup)).toEqual({ kind: "none" });
+  });
+});
+
+describe("currentQuest", () => {
+  const none = { running: null, shown: undefined, last: null };
+  it("prefers the running quest, then the shown task's, then the last worked one", () => {
+    expect(currentQuest({ running: "Travel book", shown: paused.tasks[0], last: "Other" }, lookup, other)).toBe(travel);
+    expect(currentQuest({ ...none, shown: open, last: "Other" }, lookup, other)).toBe(travel);
+    expect(currentQuest({ ...none, last: "Travel book" }, lookup, other)).toBe(travel);
+  });
+  it("skips quests that cannot be worked on or are gone, and falls back to Other", () => {
+    expect(currentQuest({ running: "Garden", shown: paused.tasks[0], last: "Gone" }, lookup, other)).toBe(other);
+    expect(currentQuest(none, lookup, other)).toBe(other);
   });
 });

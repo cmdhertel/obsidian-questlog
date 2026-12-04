@@ -63,3 +63,21 @@ export function resolveContinueSession(session: Session, lookup: WorkLookup): Co
   const task = session.taskText ? quest.tasks.find((t) => !t.done && t.text === session.taskText) : undefined;
   return task ? { kind: "task", task, quest } : { kind: "quest", quest };
 }
+
+/**
+ * Where a task added from Focus goes: the running quest, else the quest of the task on screen, else the last worked
+ * one, else Other. A quest that is not workable is skipped.
+ */
+export function currentQuest(
+  a: { running: string | null; shown: Task | undefined; last: string | null },
+  lookup: WorkLookup,
+  other: Quest,
+): Quest {
+  const workable = (q: Quest | undefined) => (q && lookup.isWorkable(q) ? q : undefined);
+  return (
+    workable(a.running ? lookup.quest(a.running) : undefined) ??
+    workable(a.shown ? lookup.questOf(a.shown) : undefined) ??
+    workable(a.last ? lookup.quest(a.last) : undefined) ??
+    other
+  );
+}

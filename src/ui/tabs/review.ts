@@ -10,8 +10,13 @@ import { fmtDate, t, weekdayShort } from "../../i18n";
 import type { Ctx } from "../ctx";
 import { renderHabitReview } from "../habits";
 import { bar, button, dot, empty, iconButton, pageHead, questName, sectionHead, statCard } from "../components";
-import { doneList, questions, splitCard, summaryOf } from "./review-shared";
+import { doneList, legendItem, questions, round1, splitCard, summaryOf } from "./review-shared";
+import { setIcon } from "obsidian";
+import { SLIP_AFTER, isUnplanned, splitMinutes, stripUnplanned } from "../../data/work";
+import { lifeWeekTarget, unplannedSessions, workWeekTarget, copyWeeklyStatus } from "../work";
+import { act, taskRow } from "../components";
 import { periodSwitch, renderPeriod } from "./review-periods";
+import { goalSummary, renderGoalReview } from "../weekgoals";
 
 export function renderReview(el: HTMLElement, ctx: Ctx): void {
   const p = ctx.state.reviewPeriod;
@@ -50,6 +55,27 @@ export function renderWeek(el: HTMLElement, ctx: Ctx): void {
 
   // Stat cards
   const stats = el.createDiv({ cls: "ql-stats" });
+  const work = store.workOn();
+  const split = splitMinutes(sessions, (q) => store.areaOf(q));
+  const unplannedMin = totalMinutes(unplannedSessions(store, days));
+  if (work) {
+    const workTarget = workWeekTarget(store, days);
+    const lifeTarget = lifeWeekTarget(store, week) * 60;
+    statCard(stats, t("review.workHours"), fmtHours(split.work), {
+      icon: "briefcase",
+      sub: workTarget ? `/ ${fmtHours(workTarget)}` : undefined,
+      progress: workTarget ? [split.work, workTarget] : undefined,
+    });
+    statCard(stats, t("review.lifeHours"), fmtHours(split.life + split.other), {
+      icon: "leaf",
+      sub: lifeTarget ? `/ ${fmtHours(lifeTarget)}` : undefined,
+      progress: lifeTarget ? [split.life + split.other, lifeTarget] : undefined,
+    });
+    statCard(stats, t("review.unplanned"), split.work ? `${Math.round((unplannedMin / split.work) * 100)}%` : "–", {
+      icon: "zap",
+      sub: unplannedMin ? fmtHours(unplannedMin) : undefined,
+    });
+  } else {
   statCard(stats, t("review.questHours"), fmtHours(questMin), {
     icon: "target",
     sub: target ? `/ ${target}h` : undefined,
@@ -63,12 +89,17 @@ export function renderWeek(el: HTMLElement, ctx: Ctx): void {
     icon: "pie-chart",
     sub: total ? t("review.otherShare", { h: fmtHours(otherMin) }) : undefined,
   });
+  }
   statCard(stats, t("review.tasksDone"), String(done.length), { icon: "check-circle-2" });
+
+  // Week goals first: did the week bring what it was planned for?
+  renderGoalReview(el, ctx, week, sessions);
 
   const grid = el.createDiv({ cls: "ql-review" });
 
-  // Quest work vs. other
-  splitCard(grid, total, questMin, otherMin);
+  // Quest work vs. other (work mode: work, life and other)
+  if (work) areaSplitCard(grid, split);
+  else splitCard(grid, total, questMin, otherMin);
 
   // Hours by quest vs. targets
   const byQuest = minutesByQuest(sessions);
@@ -90,7 +121,21 @@ export function renderWeek(el: HTMLElement, ctx: Ctx): void {
     r.createSpan({ cls: "ql-small " + (pct === null ? "ql-muted" : pct >= 100 ? "ql-good" : "ql-muted"), text: pct === null ? "" : `${pct}%` });
   };
   const hours = isOn(ctx.plugin.settings, "hours");
-  for (const q of quests) row(q.name, q.color, byQuest.get(q.name) ?? 0, hours ? q.weeklyHours * 60 : 0);
+  const groupHead = (label: string, icon: string) => {
+    const h = rows.createDiv({ cls: "ql-input-group" });
+    setIcon(h.createSpan({ cls: "ql-input-group-icon", attr: { "aria-hidden": "true" } }), icon);
+    h.createSpan({ text: label });
+  };
+  const ordered = work ? [...quests.filter((q) => q.area === "work"), ...quests.filter((q) => q.area !== "work")] : quests;
+  let lastArea = "";
+  for (const q of ordered) {
+    if (work && q.area !== lastArea) {
+      groupHead(t(q.area === "work" ? "area.work" : "area.life"), q.area === "work" ? "briefcase" : "leaf");
+      lastArea = q.area;
+    }
+    // Work quests need no hour target of their own in work mode: the workday is the target.
+    row(q.name, q.color, byQuest.get(q.name) ?? 0, hours && !(work && q.area === "work") ? (work ? store.weekTarget(q, week) : q.weeklyHours) * 60 : 0);
+  }
   for (const name of orphan) row(name, OTHER_COLOR, byQuest.get(name) ?? 0, 0);
   if (otherMin) row(t("other.name"), OTHER_COLOR, otherMin, 0);
 
@@ -119,8 +164,10 @@ export function renderWeek(el: HTMLElement, ctx: Ctx): void {
   const tr = grid.createDiv({ cls: "ql-card ql-section" });
   sectionHead(tr, t("review.trend"), "trending-up");
   const weeks = Array.from({ length: 8 }, (_, i) => weekDays(addDays(days[0]!, -7 * (7 - i))));
-  const values = weeks.map((w) => totalMinutes(store.sessions(w).filter((s) => store.isQuestWork(s.quest))));
-  const tmax = Math.max(60, target * 60, ...values) * 1.1;
+  // Work mode: work hours against the workweek; otherwise quest hours against the weekly target.
+  const values = weeks.map((w) => totalMinutes(work ? store.workSessions(w) : store.sessions(w).filter((s) => store.isQuestWork(s.quest))));
+  const trendTarget = work ? workWeekTarget(store, days) / 60 : target;
+  const tmax = Math.max(60, trendTarget * 60, ...values) * 1.1;
   const trend = tr.createDiv({ cls: "ql-trend" });
   const plot = trend.createDiv({ cls: "ql-trend-plot" });
   const labels = trend.createDiv({ cls: "ql-trend-labels" });
@@ -135,11 +182,14 @@ export function renderWeek(el: HTMLElement, ctx: Ctx): void {
     l.createDiv({ cls: "ql-day-val ql-mono", text: v ? fmtHours(v) : "–" });
     l.createDiv({ cls: "ql-day-label", text: isoWeek(w[0]!).replace(/^\d{4}-W/, "W") });
   });
-  if (target) {
-    const line = plot.createDiv({ cls: "ql-trend-target", attr: { "aria-label": `${t("review.target")}: ${target}h` } });
-    line.style.bottom = `${((target * 60) / tmax) * 100}%`;
-    line.createSpan({ cls: "ql-trend-target-label ql-mono", text: `${target}h` });
+  if (trendTarget) {
+    const label = `${Math.round(trendTarget * 10) / 10}h`;
+    const line = plot.createDiv({ cls: "ql-trend-target", attr: { "aria-label": `${t("review.target")}: ${label}` } });
+    line.style.bottom = `${((trendTarget * 60) / tmax) * 100}%`;
+    line.createSpan({ cls: "ql-trend-target-label ql-mono", text: label });
   }
+
+  if (work) workCard(grid, ctx, days);
 
   renderHabitReview(el, ctx, { from: days[0]!, to: days[6]! }, { from: addDays(days[0]!, -7), to: addDays(days[0]!, -1) });
 
@@ -148,8 +198,14 @@ export function renderWeek(el: HTMLElement, ctx: Ctx): void {
 
   // Weekly questions
   const existing = store.reviews.get(week);
-  questions(el, ctx, `week:${week}`, weeklyQuestions(plugin.settings), existing?.answers ?? {}, async (answers) => {
-    return store.saveReview(week, answers, summaryOf(store, sessions, { total, questMin, otherMin }, done.length));
+  const qs = [...weeklyQuestions(plugin.settings)];
+  // Work mode with the default questions: one more for each side.
+  if (work && !plugin.settings.weeklyQuestions?.length) qs.push(t("q.weekly.work"), t("q.weekly.life"));
+  questions(el, ctx, `week:${week}`, qs, existing?.answers ?? {}, async (answers) => {
+    const summary = summaryOf(store, sessions, { total, questMin, otherMin }, done.length);
+    Object.assign(summary, goalSummary(store.weekGoals(week), sessions));
+    if (work) Object.assign(summary, { hours_work: round1(split.work / 60), hours_life: round1((split.life + split.other) / 60), hours_unplanned: round1(unplannedMin / 60) });
+    return store.saveReview(week, answers, summary);
   }, existing?.path);
 }
 
@@ -160,4 +216,60 @@ function sortedByQuest(ctx: Ctx, list: Session[]): [string, number][] {
     return q?.kind === "quest" ? ctx.store.quests.indexOf(q) : 1e6;
   };
   return [...minutesByQuest(list)].sort((a, b) => order(a[0]) - order(b[0]));
+}
+
+/** Work, life and Other as one split bar. */
+function areaSplitCard(parent: HTMLElement, split: { work: number; life: number; other: number }): void {
+  const total = split.work + split.life + split.other;
+  const card = parent.createDiv({ cls: "ql-card ql-section" });
+  sectionHead(card, t("review.areaSplit"), "split", fmtHours(total));
+  if (!total) {
+    empty(card, t("review.noTime"), "timer");
+    return;
+  }
+  const sb = card.createDiv({ cls: "ql-split" });
+  const part = (cls: string, min: number) => {
+    const p = sb.createDiv({ cls: `ql-split-part ${cls}` });
+    p.style.flexGrow = String(min);
+  };
+  part("is-work", split.work);
+  part("is-life", split.life);
+  part("is-other", split.other);
+  const legend = card.createDiv({ cls: "ql-legend" });
+  legendItem(legend, "var(--interactive-accent)", t("area.work"), fmtHours(split.work));
+  legendItem(legend, "var(--color-green)", t("area.life"), fmtHours(split.life));
+  legendItem(legend, OTHER_COLOR, t("other.name"), fmtHours(split.other));
+}
+
+/** Unplanned work of the week and the open work tasks that keep being planned again. */
+function workCard(parent: HTMLElement, ctx: Ctx, days: string[]): void {
+  const { store, plugin } = ctx;
+  const card = parent.createDiv({ cls: "ql-card ql-section" });
+  const acts = sectionHead(card, t("review.workCard"), "zap");
+  iconButton(acts, "clipboard-copy", t("cmd.weeklyStatus"), act(() => copyWeeklyStatus(plugin, days[0])));
+  const fires = new Map<string, number>();
+  for (const s of store.sessions(days)) {
+    if (!isUnplanned(s.taskText)) continue;
+    const k = stripUnplanned(s.taskText) || "⚡";
+    fires.set(k, (fires.get(k) ?? 0) + (s.end - s.start));
+  }
+  card.createDiv({ cls: "ql-review-sub", text: t("review.unplannedList") });
+  if (!fires.size) empty(card, t("review.unplannedNone"), null);
+  else {
+    const ul = card.createEl("ul", { cls: "ql-review-fires" });
+    for (const [text, min] of [...fires].sort((a, b) => b[1] - a[1])) {
+      const li = ul.createEl("li");
+      li.createSpan({ text: `⚡ ${text}` });
+      li.createSpan({ cls: "ql-mono ql-muted", text: fmtDuration(min) });
+    }
+  }
+  const slipping = store.allTasks().filter((x) => {
+    const q = store.questOf(x);
+    return !x.done && !!q && store.isWorkQuest(q) && q.status === "active" && store.plannedCount(x.id) >= SLIP_AFTER;
+  });
+  if (slipping.length) {
+    card.createDiv({ cls: "ql-review-sub", text: t("review.slipping") });
+    const list = card.createDiv({ cls: "ql-list" });
+    for (const x of slipping) taskRow(list, ctx, x, { showQuest: true, compact: true, hint: t("plan.carriedTimes", { n: store.plannedCount(x.id) }) });
+  }
 }

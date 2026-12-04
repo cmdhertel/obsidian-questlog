@@ -5,7 +5,9 @@ import { mergeSettings, pickQuestions } from "./data/settings-merge";
 import type { Period } from "./data/periods";
 import { NUDGE_OPTIONS } from "./data/nudge";
 import { MODULES, PRESETS, PRESET_IDS, moduleOn, presetOf, type ModuleId, type Modules, type Preset } from "./data/modules";
+import { DEFAULT_WORK, type HomeArea, type WorkSettings } from "./data/work";
 import { t, type Key } from "./i18n";
+import { fmtClock, parseClock } from "./data/dates";
 import { act, actWith } from "./ui/components";
 import { VisionModal } from "./ui/modals";
 
@@ -44,6 +46,10 @@ export interface QuestlogSettings {
   modules: Modules;
   /** Plan layout: one day beside the backlog, the week board, or "auto" (one day on narrow panes, else the week). */
   planView: "auto" | "day" | "week";
+  /** Work mode: separate the job from the rest, with the workday's days, hours and usual window. */
+  work: WorkSettings;
+  /** Home's area switch (work mode only): work, life or all. */
+  homeArea: HomeArea;
 }
 
 export const DEFAULT_SETTINGS: QuestlogSettings = {
@@ -66,6 +72,8 @@ export const DEFAULT_SETTINGS: QuestlogSettings = {
   calendarView: "auto",
   modules: { ...PRESETS.standard },
   planView: "auto",
+  work: { ...DEFAULT_WORK, days: [...DEFAULT_WORK.days] },
+  homeArea: "all",
 };
 
 /** Whether a module is on. */
@@ -253,6 +261,73 @@ export class QuestlogSettingTab extends PluginSettingTab {
             }),
           ),
           ...MODULES.map(moduleRow),
+        ],
+      },
+      {
+        heading: t("set.work"),
+        rows: [
+          row(t("set.workOn"), "set.alias.work", t("set.workOnDesc"), (x) =>
+            x.addToggle((tg) =>
+              tg.setValue(plugin.settings.work.enabled).onChange(actWith(async (v: boolean) => {
+                plugin.settings.work = { ...plugin.settings.work, enabled: v };
+                await save();
+                plugin.refreshViews();
+              })),
+            ),
+          ),
+          row(t("set.workDays"), "set.alias.work", t("set.workDaysDesc"), (x) => {
+            const wrap = x.controlEl.createDiv({ cls: "ql-weekday-picks", attr: { role: "group", "aria-label": t("set.workDays") } });
+            // Monday first, as the week is shown everywhere else.
+            for (const d of [1, 2, 3, 4, 5, 6, 0]) {
+              const on = () => plugin.settings.work.days.includes(d);
+              const b = wrap.createEl("button", { cls: "ql-weekday-pick", text: t(`wd.short.${d}` as Key), attr: { "aria-label": t(`wd.long.${d}` as Key) } });
+              const paint = () => {
+                b.toggleClass("is-active", on());
+                b.setAttr("aria-pressed", String(on()));
+              };
+              paint();
+              b.onclick = act(async () => {
+                const days = on() ? plugin.settings.work.days.filter((x) => x !== d) : [...plugin.settings.work.days, d];
+                plugin.settings.work = { ...plugin.settings.work, days: days.sort() };
+                paint();
+                await save();
+                plugin.refreshViews();
+              });
+            }
+          }),
+          row(t("set.workHours"), "set.alias.work", t("set.workHoursDesc"), (x) =>
+            x.addText((c) => {
+              c.inputEl.type = "number";
+              c.inputEl.min = "0";
+              c.inputEl.max = "24";
+              c.inputEl.step = "0.5";
+              c.setValue(String(plugin.settings.work.hoursPerDay)).onChange(actWith(async (v) => {
+                const n = Number(v.replace(",", "."));
+                if (!Number.isFinite(n) || n < 0 || n > 24) return;
+                plugin.settings.work = { ...plugin.settings.work, hoursPerDay: n };
+                await save();
+                plugin.refreshViews();
+              }));
+            }),
+          ),
+          row(t("set.workWindow"), "set.alias.work", t("set.workWindowDesc"), (x) => {
+            const time = (key: "from" | "to") =>
+              x.addText((c) => {
+                c.inputEl.type = "time";
+                c.inputEl.setAttr("aria-label", t(key === "from" ? "set.workFrom" : "set.workTo"));
+                c.setValue(fmtClock(plugin.settings.work[key])).onChange(actWith(async (v) => {
+                  const m = parseClock(v);
+                  if (m === null) return;
+                  const next = { ...plugin.settings.work, [key]: m };
+                  if (next.to <= next.from) return;
+                  plugin.settings.work = next;
+                  await save();
+                  plugin.refreshViews();
+                }));
+              });
+            time("from");
+            time("to");
+          }),
         ],
       },
       {

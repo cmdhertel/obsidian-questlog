@@ -1,7 +1,8 @@
-import { App, FuzzySuggestModal, Modal, Notice, Setting, setIcon, setTooltip } from "obsidian";
+import { App, FuzzySuggestModal, Modal, Notice, Setting, setIcon, setTooltip, type TextComponent } from "obsidian";
 import type QuestlogPlugin from "../main";
 import type { Quest, Session, Span, Task } from "../data/model";
 import type { Habit } from "../data/habits";
+import type { Area } from "../data/work";
 import type { GapItem } from "../data/gaps";
 import { fmtClock, isoDay, minutesOfDay, parseClock } from "../data/dates";
 import { clampToday, midnightOf, minuteToMs, type StartClamp } from "../data/startearlier";
@@ -110,7 +111,7 @@ export const QUEST_ICONS = [
 
 /** Create or edit a quest. */
 export class QuestModal extends Modal {
-  constructor(private plugin: QuestlogPlugin, private quest?: Quest) {
+  constructor(private plugin: QuestlogPlugin, private quest?: Quest, private defaultArea?: Area) {
     super(plugin.app);
   }
   onOpen(): void {
@@ -124,12 +125,24 @@ export class QuestModal extends Modal {
       hours: q?.weeklyHours ?? 0,
       color: q?.color ?? PALETTE[n % PALETTE.length]!,
       icon: q?.icon ?? QUEST_ICONS[n % QUEST_ICONS.length]!,
+      area: q?.area ?? this.defaultArea ?? (this.plugin.settings.homeArea === "work" ? "work" : "life"),
     };
     new Setting(this.contentEl).setName(t("quest.name")).addText((x) => {
       x.setPlaceholder(t("quest.namePh")).setValue(v.name).onChange((s) => (v.name = s));
       x.inputEl.addClass("ql-wide");
       if (!q) x.inputEl.win.setTimeout(() => x.inputEl.focus(), 0);
     });
+    // Work or life, only with work mode on; the stored value stays when it is off.
+    if (this.plugin.store.workOn()) {
+      new Setting(this.contentEl)
+        .setName(t("quest.area"))
+        .setDesc(t("quest.areaDesc"))
+        .addDropdown((d) => {
+          d.addOption("work", t("area.work"));
+          d.addOption("life", t("area.life"));
+          d.setValue(v.area).onChange((s) => (v.area = s === "work" ? "work" : "life"));
+        });
+    }
     // Fields of switched-off modules are hidden; their stored values are kept as they are.
     const on = this.plugin.settings.modules;
     if (moduleOn(on, "vision")) {
@@ -203,8 +216,9 @@ export class QuestModal extends Modal {
         b.setButtonText(q ? t("common.save") : t("quest.create")).setCta().onClick(async () => {
           if (!v.name.trim()) return new Notice(t("err.questName"));
           try {
-            if (q) await this.plugin.store.updateQuest(q, { name: v.name, why: v.why, weeklyHours: v.hours, color: v.color, icon: v.icon });
-            else await this.plugin.store.createQuest({ name: v.name, why: v.why, weeklyHours: v.hours, color: v.color, icon: v.icon });
+            const area = this.plugin.store.workOn() ? v.area : undefined;
+            if (q) await this.plugin.store.updateQuest(q, { name: v.name, why: v.why, weeklyHours: v.hours, color: v.color, icon: v.icon, area });
+            else await this.plugin.store.createQuest({ name: v.name, why: v.why, weeklyHours: v.hours, color: v.color, icon: v.icon, area });
             this.close();
           } catch (e) {
             new Notice(e instanceof Error ? e.message : String(e));
@@ -216,6 +230,9 @@ export class QuestModal extends Modal {
     this.contentEl.empty();
   }
 }
+
+/** Task-list choice that creates a new task in the quest on save. */
+const NEW_TASK = "new:";
 
 /** Add or edit a time entry by hand (calendar). */
 export class SessionModal extends Modal {
@@ -241,6 +258,8 @@ export class SessionModal extends Modal {
       // A habit session keeps its habit; in the task list it is one more choice of its quest ("habit:<id>").
       habitId: this.init.habitId ?? this.existing?.habitId ?? "",
       note: this.existing?.note ?? "",
+      /** Text of a task to create in the quest on save; null while an existing task (or none) is picked. */
+      newTask: null as string | null,
     };
     const habitsOn = moduleOn(this.plugin.settings.modules, "habits");
     const chips = this.init.suggestions?.filter((x) => quests.some((q) => q.name === x.quest)) ?? [];
@@ -258,6 +277,7 @@ export class SessionModal extends Modal {
           v.taskId = c.taskId;
           v.taskText = c.taskText;
           v.habitId = "";
+          v.newTask = null;
           pickQuest?.(c.quest);
           fillTasks();
         };
@@ -285,12 +305,31 @@ export class SessionModal extends Modal {
         const habits = (q?.habits ?? []).filter((h) => h.id === v.habitId || (habitsOn && h.valid && h.status === "active"));
         for (const h of habits) d.addOption(`habit:${h.id}`, t("habit.option", { habit: h.name }));
         const match = tasks.find((x) => x.id && x.id === v.taskId);
-        d.setValue(v.habitId && habits.some((h) => h.id === v.habitId) ? `habit:${v.habitId}` : match ? match.id : "");
+        d.addOption(NEW_TASK, t("session.newTask"));
+        d.setValue(v.newTask !== null ? NEW_TASK : v.habitId && habits.some((h) => h.id === v.habitId) ? `habit:${v.habitId}` : match ? match.id : "");
         d.onChange((s) => {
+          const isNew = s === NEW_TASK;
           const habit = s.startsWith("habit:") ? habits.find((h) => `habit:${h.id}` === s) : undefined;
+          v.newTask = isNew ? (v.newTask ?? "") : null;
           v.habitId = habit?.id ?? "";
-          v.taskId = habit ? "" : s;
-          v.taskText = habit?.name ?? tasks.find((x) => (x.id || `line:${x.line}`) === s)?.text ?? "";
+          v.taskId = habit || isNew ? "" : s;
+          v.taskText = isNew ? "" : habit?.name ?? tasks.find((x) => (x.id || `line:${x.line}`) === s)?.text ?? "";
+          newInput.inputEl.toggle(isNew);
+          if (isNew) newInput.inputEl.focus();
+        });
+      });
+      // Typed into the time entry, added to the quest on save: "+ New task…" in the list shows the field.
+      let newInput!: TextComponent;
+      taskSetting.addText((x) => {
+        newInput = x;
+        x.setPlaceholder(t("session.newTaskPh")).setValue(v.newTask ?? "").onChange((s) => (v.newTask = s));
+        x.inputEl.addClass("ql-wide");
+        x.inputEl.toggle(v.newTask !== null);
+        x.inputEl.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" && !e.isComposing) {
+            e.preventDefault();
+            void save();
+          }
         });
       });
       this.contentEl.insertBefore(taskSetting.settingEl, buttons.settingEl);
@@ -305,6 +344,7 @@ export class SessionModal extends Modal {
         v.taskId = "";
         v.taskText = "";
         v.habitId = "";
+        v.newTask = null;
         fillTasks();
       });
     });
@@ -312,6 +352,43 @@ export class SessionModal extends Modal {
       x.setPlaceholder(t("focus.notePh")).setValue(v.note).onChange((s) => (v.note = s));
       x.inputEl.addClass("ql-wide");
     });
+    let saving = false;
+    const save = async () => {
+      if (saving) return;
+      const start = parseClock(v.start);
+      const end = parseClock(v.end);
+      if (start === null || end === null || end <= start || !/^\d{4}-\d{2}-\d{2}$/.test(v.day)) {
+        new Notice(t("err.sessionTime"));
+        return;
+      }
+      const newTask = v.newTask?.trim() ?? "";
+      if (v.newTask !== null && !newTask) {
+        new Notice(t("session.newTaskEmpty"));
+        return;
+      }
+      saving = true;
+      try {
+        let taskId = v.taskId;
+        let taskText = v.taskText;
+        const quest = store.quest(v.quest);
+        if (newTask && quest) {
+          taskId = await store.addTask(quest, newTask);
+          taskText = newTask;
+        } else if (taskId.startsWith("line:")) {
+          const task = quest?.tasks.find((x) => `line:${x.line}` === taskId);
+          taskId = task ? await store.ensureId(task) : "";
+        }
+        if (!taskText) taskText = this.init.taskText || (quest?.kind === "other" ? t("other.name") : v.quest);
+        const s = { day: v.day, start, end, quest: v.quest, taskId, taskText, note: v.note.trim(), ...(v.habitId ? { habitId: v.habitId } : {}) };
+        if (this.existing) await store.updateSession(this.existing, s);
+        else await store.addSession(s);
+        this.close();
+      } catch (e) {
+        new Notice(e instanceof Error ? e.message : String(e));
+      } finally {
+        saving = false;
+      }
+    };
     const buttons = new Setting(this.contentEl);
     if (this.existing) {
       const ex = this.existing;
@@ -349,30 +426,7 @@ export class SessionModal extends Modal {
     }
     buttons
       .addButton((b) => b.setButtonText(t("common.cancel")).onClick(() => this.close()))
-      .addButton((b) =>
-        b.setButtonText(t("common.save")).setCta().onClick(async () => {
-          const start = parseClock(v.start);
-          const end = parseClock(v.end);
-          if (start === null || end === null || end <= start || !/^\d{4}-\d{2}-\d{2}$/.test(v.day)) {
-            return new Notice(t("err.sessionTime"));
-          }
-          let taskId = v.taskId;
-          let taskText = v.taskText;
-          if (taskId.startsWith("line:")) {
-            const task = store.quest(v.quest)?.tasks.find((x) => `line:${x.line}` === taskId);
-            taskId = task ? await store.ensureId(task) : "";
-          }
-          if (!taskText) taskText = this.init.taskText || (store.quest(v.quest)?.kind === "other" ? t("other.name") : v.quest);
-          const s = { day: v.day, start, end, quest: v.quest, taskId, taskText, note: v.note.trim(), ...(v.habitId ? { habitId: v.habitId } : {}) };
-          try {
-            if (this.existing) await store.updateSession(this.existing, s);
-            else await store.addSession(s);
-            this.close();
-          } catch (e) {
-            new Notice(e instanceof Error ? e.message : String(e));
-          }
-        }),
-      );
+      .addButton((b) => b.setButtonText(t("common.save")).setCta().onClick(() => void save()));
     fillTasks();
   }
   onClose(): void {
@@ -456,6 +510,23 @@ export class StartTimeModal extends Modal {
 
 /** Fuzzy picker over all open tasks of active quests. */
 /** A habit offered in the task picker, with its quest. */
+/** Pick a quest by typing; work quests are marked in work mode. */
+export class QuestPickModal extends FuzzySuggestModal<Quest> {
+  constructor(private plugin: QuestlogPlugin, private quests: Quest[], private onPick: (q: Quest) => void) {
+    super(plugin.app);
+    this.setPlaceholder(t("task.moveQuestPh"));
+  }
+  getItems(): Quest[] {
+    return this.quests;
+  }
+  getItemText(q: Quest): string {
+    return this.plugin.store.workOn() ? `${q.name} · ${t(q.area === "work" ? "area.work" : "area.life")}` : q.name;
+  }
+  onChooseItem(q: Quest): void {
+    this.onPick(q);
+  }
+}
+
 export interface HabitPick {
   habit: Habit;
   quest: Quest;

@@ -287,6 +287,25 @@ export const steps = [
   },
 
   {
+    name: "focus-adhoc",
+    issue: "ad-hoc",
+    run: async (ctx) => {
+      await tab(ctx, "focus");
+      await wait(ctx, `R().querySelector(".ql-focus-add input")`, "the ad-hoc field on Focus");
+      await ev(ctx, `R().querySelector(".ql-focus-add input").focus(); return true;`);
+      await ctx.c.send("Input.insertText", { text: "Ad-hoc smoke task" });
+      await sleep(200);
+      await ctx.c.key("Enter", "Enter", 13);
+      await wait(ctx, `P.store.dayTasks(P.today(), P.today())[0]?.text === "Ad-hoc smoke task"`, "the ad-hoc task at the top of today");
+      await sleep(300);
+      const r = await ev(ctx, `return { running: !!timer(), shown: R().querySelector(".ql-focus-task")?.textContent, kept: !!document.activeElement?.closest(".ql-focus-add") };`);
+      // Literal top: with no timer the new task is the one on screen; a running timer stays put.
+      if (!r.running) assert(r.shown === "Ad-hoc smoke task", `Focus shows "${r.shown}", not the new task`);
+      assert(r.kept, "the ad-hoc field lost its focus after Enter");
+    },
+  },
+
+  {
     name: "quest-page",
     issue: "smoke",
     run: async (ctx) => {
@@ -843,6 +862,9 @@ export const steps = [
         }
         await cardButton(ctx, /Close the day|Tag abschließen/);
         await wait(ctx, `R().querySelector(".ql-ritual-note")`, "the quiet note");
+        // Closing opens the results screen.
+        await wait(ctx, `document.querySelector(".ql-victory")`, "the day summary");
+        await ev(ctx, `document.querySelector(".ql-vic-continue").click(); await sleep(300); return 1;`);
         const day = await ev(ctx, `return P.today()`);
         const text = await ev(ctx, `return await app.vault.adapter.read("Questlog/Days/${day}.md")`);
         assert(/## (Closing line|Tagesfazit)\s+Smoke closing line\./.test(text), "no closing line in the day note");
@@ -859,6 +881,19 @@ export const steps = [
       const snap = await snapshot(ctx);
       try {
         await openRitual(ctx, "ritual-plan-week");
+        // Top-down: the week goals come first, then the tasks under them.
+        const fields = await ev(ctx, `return R().querySelectorAll(".ql-ritual-card .ql-ritual-goal-text").length`);
+        assert(fields === 3, `goal fields: ${fields}`);
+        await typeInto(ctx, ".ql-ritual-card .ql-ritual-goal-text", "Smoke goal");
+        const quest = await ev(ctx, `const q=P.store.activeQuests()[0]; const s=R().querySelector(".ql-ritual-card .ql-ritual-goal-quest"); s.value=q.name; s.dispatchEvent(new Event("change")); return q.name;`);
+        await cardButton(ctx, /^(Next|Weiter)/);
+        const add = ".ql-ritual-card .ql-ritual-goal-block input.ql-add-input";
+        await wait(ctx, `R().querySelector(${JSON.stringify(add)})`, "the goal tasks step");
+        await ev(ctx, `const i=R().querySelector(${JSON.stringify(add)}); i.focus(); i.value="Smoke goal task"; i.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true})); await sleep(900); return 1;`);
+        await wait(ctx, `P.store.quest(${JSON.stringify(quest)}).tasks.some(t=>t.text==="Smoke goal task")`, "the goal task in its quest");
+        await wait(ctx, `[...R().querySelectorAll(".ql-ritual-card .ql-ritual-goal-block input[type=checkbox]")].some(b=>b.checked)`, "the new task ticked under the goal");
+        // On to the hours.
+        await ev(ctx, `for (let i = 0; i < 5 && !R().querySelector(".ql-ritual-card .ql-ritual-hours input"); i++) { [...R().querySelectorAll(".ql-ritual-card .ql-ritual-actions button")].find(b=>/^(Next|Weiter)/.test(b.textContent))?.click(); await sleep(400); } return 1;`);
         const n = await ev(ctx, `return R().querySelectorAll(".ql-ritual-card .ql-ritual-hours input").length`);
         assert(n === (await ev(ctx, `return P.store.activeQuests().length`)), `hours fields: ${n}`);
         const sum = await ev(ctx, `return R().querySelector(".ql-ritual-sum")?.textContent||""`);
@@ -869,6 +904,15 @@ export const steps = [
         await wait(ctx, `[...P.store.reviews.keys()].some(k=>P.store.planHours(k))`, "plan_hours in a week note");
         const r = await ev(ctx, `const q=P.store.activeQuests()[0]; const w=Object.keys(Object.fromEntries(P.store.reviews)).find(k=>P.store.planHours(k)); return {w, h:w&&P.store.planHours(w)[q.name]};`);
         assert(r.w && r.h === 17, `plan_hours: ${JSON.stringify(r)}`);
+        // week_goals: the goal, its quest and the new task's id.
+        const g = await ev(ctx, `const w=[...P.store.reviews.keys()].find(k=>P.store.weekGoals(k).length); const g=w&&P.store.weekGoals(w)[0]; await sleep(300);
+          const text=w?await app.vault.read(app.vault.getAbstractFileByPath(P.store.reviews.get(w).path)):"";
+          return {w, now:w===window.moment().format("GGGG-[W]WW"), goal:g&&g.text, quest:g&&g.quest, task:g&&P.store.task(g.tasks[0])?.text, fm:/week_goals:/.test(text)};`);
+        assert(g.goal === "Smoke goal" && g.quest === quest && g.task === "Smoke goal task" && g.fm, `week_goals: ${JSON.stringify(g)}`);
+        if (g.now) {
+          await tab(ctx, "home");
+          assert(await ev(ctx, `return !!R().querySelector(".ql-goals .ql-goal")`), "Home shows no week goal");
+        }
       } finally {
         await restore(ctx, snap);
       }
@@ -1535,6 +1579,165 @@ export const steps = [
         await ctx.shot("habits-quest");
       } finally {
         await ev(ctx, `if (timer()) await P.timer.discard(); Object.assign(P.settings, ${keep}); await P.saveSettings(); return 1;`);
+        await restore(ctx, snap);
+        await ev(ctx, `await P.store.reload(); await sleep(300); return 1;`);
+      }
+    },
+  },
+  {
+    name: "day-summary",
+    issue: "day summary",
+    each: true,
+    shot: false,
+    run: async (ctx) => {
+      const snap = await snapshot(ctx);
+      try {
+        const day = await ev(ctx, `return P.today()`);
+        // A full day: three quests, a long early session and two tasks done.
+        await ev(ctx, `const qs = P.store.activeQuests().slice(0, 3);
+          const add = async (q, start, end) => P.store.addSession({ day: "${day}", start, end, taskText: "", quest: q.name, taskId: "", note: "" });
+          if (qs[0]) await add(qs[0], 7 * 60, 9 * 60);
+          if (qs[1]) await add(qs[1], 9 * 60 + 15, 10 * 60 + 30);
+          if (qs[2]) await add(qs[2], 11 * 60, 12 * 60);
+          for (const x of qs.flatMap((q) => q.tasks.filter((t) => !t.done)).slice(0, 3)) await P.store.setDone(x, true);
+          await sleep(700); return 1;`);
+        await ev(ctx, `app.commands.executeCommandById("questlog:day-summary"); await sleep(300); return 1;`);
+        await wait(ctx, `document.querySelector(".ql-victory .ql-vic-letter")`, "the rank");
+        const r = await ev(ctx, `return { rank: document.querySelector(".ql-vic-letter").textContent, tiles: document.querySelectorAll(".ql-vic-stat").length, quests: document.querySelectorAll(".ql-vic-quest").length, trophies: [...document.querySelectorAll(".ql-vic-trophy")].map((x) => x.className) }`);
+        assert(/^[SABC]$/.test(r.rank) && r.tiles >= 2 && r.quests >= 1, `summary: ${JSON.stringify(r)}`);
+        await sleep(1500);
+        await ctx.shot("day-summary-burst");
+        await sleep(2500);
+        await ctx.shot("day-summary");
+        await ev(ctx, `document.querySelector(".ql-vic-continue").click(); await sleep(300); return 1;`);
+        assert(!(await ev(ctx, `return !!document.querySelector(".ql-victory")`)), "Continue did not close the summary");
+      } finally {
+        await restore(ctx, snap);
+        await ev(ctx, `await P.store.reload(); await sleep(300); return 1;`);
+      }
+    },
+  },
+  {
+    name: "week-goals",
+    issue: "week goals",
+    each: true,
+    shot: false,
+    run: async (ctx) => {
+      const snap = await snapshot(ctx);
+      try {
+        // Two goals for this week: one with tasks of a quest (one done), one plain line.
+        await ev(ctx, `const q = P.store.activeQuests()[0]; const open = q.tasks.filter((t) => !t.done).slice(0, 2);
+          const ids = []; for (const x of open) ids.push(await P.store.ensureId(x));
+          await P.store.setDone(P.store.task(ids[0]), true);
+          const week = window.moment().format("GGGG-[W]WW");
+          await P.store.saveWeekGoals(week, [{ text: "Smoke: first draft is done", quest: q.name, tasks: ids, status: null }, { text: "Smoke: one evening offline", quest: "", tasks: [], status: null }]);
+          await sleep(900); P.refreshViews(); return 1;`);
+        await tab(ctx, "home");
+        await wait(ctx, `R().querySelectorAll(".ql-goals .ql-goal").length === 2`, "two goals on Home");
+        const p = await ev(ctx, `return R().querySelector(".ql-goals .ql-goal-progress")?.textContent || ""`);
+        assert(/1\/2/.test(p), `goal progress: ${p}`);
+        assert(await ev(ctx, `return !!R().querySelector(".ql-task-goal")`) || (await ev(ctx, `return !R().querySelector(".ql-hcard .ql-task")`)), "an open goal task on Home has no 🎯");
+        await clickIn(ctx, ".ql-goals .ql-goal-row");
+        await wait(ctx, `R().querySelector(".ql-goal.is-open .ql-goal-body")`, "the goal to unfold");
+        await ctx.shot("goals-home");
+
+        // The review starts with the goals and suggests a status from the tasks.
+        await tab(ctx, "review");
+        await wait(ctx, `R().querySelector(".ql-goals-review .ql-goal-status")`, "the goals in the review");
+        assert(await ev(ctx, `return !!R().querySelector(".ql-goals-review .ql-goal-tip")`), "no suggestion in the review");
+        await clickIn(ctx, ".ql-goals-review .ql-goal-status button", /Partly|Teilweise/);
+        await wait(ctx, `P.store.weekGoals(window.moment().format("GGGG-[W]WW"))[0]?.status === "partly"`, "the status to be saved");
+        await ctx.shot("goals-review");
+
+        // Plan the week, step 2: the tasks under each goal.
+        await ev(ctx, `const v = app.workspace.getLeavesOfType("questlog-view")[0].view; v.openRitual({ id: "plan-week", day: P.today() }); v.state.drafts.set("ritual:plan:week", window.moment().format("GGGG-[W]WW")); v.state.ritual.step = 1; v.refresh(); await sleep(500); return 1;`);
+        await wait(ctx, `R().querySelector(".ql-ritual-card .ql-ritual-goal-block")`, "the goal tasks step");
+        await ctx.shot("goals-plan-tasks");
+      } finally {
+        await restore(ctx, snap);
+      }
+    },
+  },
+  {
+    name: "work-mode",
+    issue: "work and life",
+    each: true,
+    shot: false,
+    run: async (ctx) => {
+      const snap = await snapshot(ctx);
+      const keep = await ev(ctx, `return JSON.stringify({ work: P.settings.work, homeArea: P.settings.homeArea, lastWork: P.settings.lastWork, rituals: P.settings.rituals, calendarView: P.settings.calendarView })`);
+      try {
+        // Every day is a workday with a window around now, so the run does not depend on the clock.
+        await ev(ctx, `const q = P.store.activeQuests()[0];
+          P.settings.work = { enabled: true, days: [0,1,2,3,4,5,6], hoursPerDay: 8, from: 0, to: 1439 };
+          P.settings.homeArea = "work"; await P.saveSettings();
+          await P.store.updateQuest(q, { area: "work" }); await sleep(900); P.refreshViews(); return q.name;`);
+        const work = await ev(ctx, `return P.store.activeQuests().find((q) => q.area === "work")?.name ?? null`);
+        assert(work, "no quest was marked as work");
+        await tab(ctx, "home");
+        await wait(ctx, `R()?.querySelector(".ql-area-switch") && R()?.querySelector(".ql-area-fold")`, "the area switch and the folded life line");
+        const names = await ev(ctx, `return [...R().querySelectorAll(".ql-hcard-name")].map((e) => e.firstChild.textContent)`);
+        assert(names.length === 1 && names[0] === work, `work mode shows only the work quest: ${JSON.stringify(names)}`);
+        assert(await ev(ctx, `return !!R().querySelector(".ql-unplanned-btn")`), "no ⚡ button on Home in work mode");
+        await ctx.shot("work-home");
+
+        // The folded line switches to life.
+        await clickIn(ctx, ".ql-area-fold");
+        await wait(ctx, `P.settings.homeArea === "life"`, "Home to switch to life");
+        const lifeNames = await ev(ctx, `return [...R().querySelectorAll(".ql-hcard-name")].map((e) => e.firstChild.textContent)`);
+        assert(!lifeNames.includes(work) && lifeNames.length >= 1, `life mode hides the work quest: ${JSON.stringify(lifeNames)}`);
+        await ctx.shot("work-home-life");
+
+        // ⚡ Unplanned: the dialog starts a timer with the ⚡ text; stopping logs it.
+        await ev(ctx, `app.commands.executeCommandById("questlog:unplanned"); await sleep(400); return 1;`);
+        await wait(ctx, `document.querySelector(".modal-container .ql-modal input[type=text]")`, "the unplanned dialog");
+        await ev(ctx, `const i = document.querySelector(".modal-container .ql-modal input[type=text]"); i.value = "Prod alert"; i.dispatchEvent(new Event("input")); i.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" })); await sleep(700); return 1;`);
+        await wait(ctx, `timer()?.taskText === "⚡ Prod alert"`, "the ⚡ timer");
+        await ev(ctx, `P.settings.timer.start = Date.now() - 5 * 60000; await P.timer.stop(); await sleep(900); return 1;`);
+        assert(await ev(ctx, `return P.store.sessions([P.today()]).some((s) => s.taskText === "⚡ Prod alert")`), "the ⚡ session was not logged");
+
+        // Standup: copies or says it could not; neither may throw.
+        await ev(ctx, `app.commands.executeCommandById("questlog:copy-standup"); await sleep(500); return 1;`);
+
+        // Review: work, life and other.
+        await tab(ctx, "review");
+        await wait(ctx, `R()?.querySelector(".ql-split-part.is-work")`, "the work/life split");
+        await ctx.shot("work-review");
+
+        // Calendar: the work band, then a day off.
+        await ev(ctx, `P.settings.calendarView = "day"; await P.saveSettings(); return 1;`);
+        await tab(ctx, "calendar");
+        await wait(ctx, `R()?.querySelector(".ql-cal-workband")`, "the work band");
+        await ev(ctx, `await P.store.setDayOff(P.today(), "vacation"); await sleep(600); P.refreshViews(); await sleep(300); return 1;`);
+        assert(!(await ev(ctx, `return !!R().querySelector(".ql-cal-workband")`)), "a vacation day still shows the work band");
+        await ctx.shot("work-calendar-off");
+        await ev(ctx, `await P.store.setDayOff(P.today(), null); await sleep(600); return 1;`);
+
+        // The shutdown card replaces "Close the day" on a workday.
+        await ev(ctx, `P.settings.homeArea = "work"; await P.saveSettings(); return 1;`);
+        await tab(ctx, "home");
+        await openRitual(ctx, "ritual-close-day");
+        const title = await ev(ctx, `return R().querySelector(".ql-ritual-title").textContent`);
+        assert(/Shutdown|Feierabend/.test(title), `close-day card is not the shutdown: ${title}`);
+        await ctx.shot("work-shutdown");
+        await ev(ctx, `for (let i = 0; i < 6; i++) { const b = [...R().querySelectorAll(".ql-ritual-card .ql-ritual-actions button.mod-cta")].pop(); if (!b) break; b.click(); await sleep(500); if (!R().querySelector(".ql-ritual-card")) break; } return 1;`);
+        await wait(ctx, `P.settings.homeArea === "life" && P.store.days.get(P.today())?.dayClosed != null`, "the shutdown to close the day and switch Home to life");
+        await ev(ctx, `document.querySelectorAll(".modal-container").forEach((m) => m.querySelector(".ql-vic-continue")?.click()); await sleep(300); return 1;`);
+
+        // Plan the week starts with the week goals; their quests list work and life apart.
+        await openRitual(ctx, "ritual-plan-week");
+        assert(await ev(ctx, `return R().querySelector(".ql-ritual-card .ql-ritual-goal-quest")?.querySelectorAll("optgroup").length === 2`), "plan the week has no goal step with work and life quests");
+        await ctx.shot("work-plan-week");
+        await ev(ctx, `R().querySelector(".ql-ritual-later")?.click(); await sleep(300); return 1;`);
+
+        // Move to quest keeps the id.
+        const moved = await ev(ctx, `const from = P.store.quest(${JSON.stringify(work)}); const to = P.store.activeQuests().find((q) => q.name !== from.name);
+          const x = from.tasks.find((t) => !t.done); const id = await P.store.ensureId(x);
+          await P.store.moveTaskToQuest(x, to); await sleep(900);
+          return P.store.quest(to.name).tasks.some((t) => t.id === id) && !P.store.quest(from.name).tasks.some((t) => t.id === id);`);
+        assert(moved, "move to quest did not move the task");
+      } finally {
+        await ev(ctx, `if (timer()) await P.timer.discard(); document.querySelectorAll(".modal-container").forEach((m) => m.remove()); Object.assign(P.settings, JSON.parse(${JSON.stringify(keep)})); await P.saveSettings(); return 1;`);
         await restore(ctx, snap);
         await ev(ctx, `await P.store.reload(); await sleep(300); return 1;`);
       }

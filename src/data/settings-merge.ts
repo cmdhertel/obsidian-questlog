@@ -1,6 +1,7 @@
 import type { LastWork } from "./model";
 import { NUDGE_OPTIONS } from "./nudge";
 import { mergeModules, type Modules } from "./modules";
+import { HOME_AREAS, mergeWork, type HomeArea, type WorkSettings } from "./work";
 
 /** The keys of the settings that need more than a shallow merge. */
 export interface MergeShape {
@@ -9,6 +10,8 @@ export interface MergeShape {
   nudgeMinutes: number;
   lastWork: LastWork | null;
   modules: Modules;
+  work: WorkSettings;
+  homeArea: HomeArea;
 }
 
 /** A stored question list: strings only (trimmed, empty lines dropped); anything else means "use the defaults". */
@@ -56,5 +59,7 @@ export function mergeSettings<T extends MergeShape>(defaults: T, stored: unknown
     nudgeMinutes: nudge(data.nudgeMinutes, defaults.nudgeMinutes),
     lastWork: validLastWork(data.lastWork),
     modules: mergeModules(data.modules, Object.keys(data).length === 0),
+    work: mergeWork(data.work),
+    homeArea: HOME_AREAS.includes(data.homeArea as HomeArea) ? (data.homeArea as HomeArea) : defaults.homeArea,
   };
 }

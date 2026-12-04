@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mergeSettings } from "../src/data/settings-merge";
 import { formatDate } from "../src/i18n/format";
 import { MODULES, PRESETS, mergeModules, moduleOn, presetOf } from "../src/data/modules";
+import { DEFAULT_WORK, type HomeArea } from "../src/data/work";
 
 const defaults = {
   folder: "Questlog",
@@ -10,6 +11,8 @@ const defaults = {
   nudgeMinutes: 15,
   lastWork: null as { taskId: string; taskText: string; quest: string } | null,
   modules: { ...PRESETS.full },
+  work: { ...DEFAULT_WORK },
+  homeArea: "all" as HomeArea,
 };
 
 describe("modules", () => {
@@ -116,5 +119,16 @@ describe("question lists", () => {
     expect((mergeSettings(defaults, { monthlyQuestions: [" a ", 3, ""] }) as Record<string, unknown>).monthlyQuestions).toEqual(["a"]);
     expect((mergeSettings(defaults, { monthlyQuestions: "x" }) as Record<string, unknown>).monthlyQuestions).toBeNull();
     expect("monthlyQuestions" in mergeSettings(defaults, {})).toBe(false);
+  });
+});
+
+describe("work mode settings", () => {
+  it("keeps the work block and a valid Home area, and falls back otherwise", () => {
+    const s = mergeSettings(defaults, { work: { enabled: true, days: [1, 2], hoursPerDay: 6 }, homeArea: "life" });
+    expect(s.work).toMatchObject({ enabled: true, days: [1, 2], hoursPerDay: 6 });
+    expect(s.homeArea).toBe("life");
+    const bad = mergeSettings(defaults, { work: "yes", homeArea: "garden" });
+    expect(bad.work).toEqual(DEFAULT_WORK);
+    expect(bad.homeArea).toBe("all");
   });
 });

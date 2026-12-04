@@ -13,7 +13,9 @@ import { habitsOn, progressText } from "../habits";
 import { clampToday } from "../../data/startearlier";
 import type { StartOpts } from "../../timer";
 import { continueTitle } from "../startbox";
-import { act, button, empty, iconButton, keyToggle, liveClock, radioKeys, questIcon, questName, taskKey, timeOf } from "../components";
+import { currentQuest } from "../../data/lastwork";
+import { UnplannedModal } from "../work";
+import { act, addTaskField, button, empty, iconButton, keyToggle, liveClock, radioKeys, questIcon, questName, taskKey, timeOf } from "../components";
 
 export function renderFocus(el: HTMLElement, ctx: Ctx): void {
   const { store, plugin, state, today } = ctx;
@@ -36,6 +38,8 @@ export function renderFocus(el: HTMLElement, ctx: Ctx): void {
     button(row, t("focus.choose"), () => picker(ctx).open(), { icon: "search", cta: true });
     if (isOn(plugin.settings, "plan")) button(row, t("tab.plan"), () => ctx.view.showTab("plan"), { icon: "list-checks" });
     continueButton(row, ctx);
+    if (store.workOn()) button(row, t("unplanned.short"), () => new UnplannedModal(plugin).open(), { icon: "zap" });
+    upNext(el, ctx, queue, undefined);
     habitsToday(el, ctx);
     footer(el, ctx);
     return;
@@ -115,6 +119,7 @@ export function renderFocus(el: HTMLElement, ctx: Ctx): void {
     }), { icon: "skip-forward" });
   }
   button(more, t("focus.pick"), () => picker(ctx).open(), { icon: "search" });
+  if (store.workOn()) button(more, t("unplanned.short"), () => new UnplannedModal(plugin).open(), { icon: "zap" });
   // A run from an earlier day keeps its start; it is split at midnight when it stops.
   if (running && isoDay(new Date(running.start)) === isoDay(new Date())) {
     button(more, t("focus.changeStart"), () => new StartTimeModal(plugin).open(), { icon: "clock" });
@@ -143,28 +148,57 @@ export function renderFocus(el: HTMLElement, ctx: Ctx): void {
     }
   };
 
-  // Up next
-  const rest = queue.filter((x) => x !== task);
-  if (rest.length) {
-    const next = el.createDiv({ cls: "ql-card ql-section ql-focus-next" });
-    const h = next.createDiv({ cls: "ql-section-head" });
-    setIcon(h.createSpan({ cls: "ql-section-icon" }), "layers");
-    h.createSpan({ cls: "ql-section-title", text: t("focus.upNext") });
-    h.createSpan({ cls: "ql-section-meta", text: t("focus.rest", { n: rest.length }) });
-    for (const x of rest.slice(0, 3)) {
-      const r = next.createDiv({ cls: "ql-next-row", attr: { role: "button", tabindex: "0" } });
-      const q = store.questOf(x);
-      if (q) r.style.setProperty("--ql-color", q.color);
-      r.createSpan({ cls: "ql-dot" });
-      r.createSpan({ cls: "ql-next-text", text: x.text });
-      r.createSpan({ cls: "ql-muted ql-small", text: questName(q) });
-      r.onclick = () => pick(ctx, x);
-      keyToggle(r, () => pick(ctx, x));
-    }
-  }
+  upNext(el, ctx, queue, task);
   if (!habit) habitsToday(el, ctx);
 
   footer(el, ctx);
+}
+
+/**
+ * Up next: an add field for the current quest that puts the new task at the very top of today, then the next few
+ * tasks. Shown even with an empty queue, so an ad-hoc task is always one Enter away. When no timer runs, a new task
+ * becomes the one on screen.
+ */
+function upNext(el: HTMLElement, ctx: Ctx, queue: Task[], shown: Task | undefined): void {
+  const { store, plugin, state, today } = ctx;
+  const running = plugin.settings.timer;
+  const rest = queue.filter((x) => x !== shown);
+  const quest = currentQuest(
+    { running: running?.quest ?? null, shown, last: plugin.settings.lastWork?.quest ?? null },
+    store,
+    store.other,
+  );
+  const next = el.createDiv({ cls: "ql-card ql-section ql-focus-next" });
+  const h = next.createDiv({ cls: "ql-section-head" });
+  setIcon(h.createSpan({ cls: "ql-section-icon" }), "layers");
+  h.createSpan({ cls: "ql-section-title", text: t("focus.upNext") });
+  if (rest.length) h.createSpan({ cls: "ql-section-meta", text: t("focus.rest", { n: rest.length }) });
+
+  const add = addTaskField(next, ctx, {
+    quest,
+    day: today,
+    pos: "top",
+    placeholder: t("focus.addPh", { quest: questName(quest) }),
+    stateKey: "focus-adhoc",
+    onAdded: () => {
+      if (!plugin.settings.timer) state.focusTask = null;
+    },
+  });
+  add.addClass("ql-focus-add");
+  add.style.setProperty("--ql-color", quest.color || "var(--text-faint)");
+  add.prepend(createSpan({ cls: "ql-dot" }));
+  add.querySelector("input")?.setAttr("aria-label", t("focus.addAria", { quest: questName(quest) }));
+
+  for (const x of rest.slice(0, 3)) {
+    const r = next.createDiv({ cls: "ql-next-row", attr: { role: "button", tabindex: "0" } });
+    const q = store.questOf(x);
+    if (q) r.style.setProperty("--ql-color", q.color);
+    r.createSpan({ cls: "ql-dot" });
+    r.createSpan({ cls: "ql-next-text", text: x.text });
+    r.createSpan({ cls: "ql-muted ql-small", text: questName(q) });
+    r.onclick = () => pick(ctx, x);
+    keyToggle(r, () => pick(ctx, x));
+  }
 }
 
 /** The task picker; it offers habits too while the module is on. Picking a habit starts it right away. */

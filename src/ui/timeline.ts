@@ -7,11 +7,12 @@ import type QuestlogPlugin from "../main";
 import { dur, layoutLanes, totalMinutes } from "../data/stats";
 import type { Session } from "../data/model";
 import { workTitle } from "../data/timerlog";
-import { t, weekdayShort } from "../i18n";
+import { fmtDate, t, weekdayShort } from "../i18n";
 import type { Ctx } from "./ctx";
 import { SessionModal } from "./modals";
 import { resolveContinueSession } from "../data/lastwork";
 import { keyToggle, playButton, questName } from "./components";
+import { dayOffLabel, dayOffMenu } from "./work";
 
 export interface TimelineOpts {
   hourPx?: number;
@@ -59,6 +60,16 @@ export function renderTimeline(el: HTMLElement, ctx: Ctx, days: string[], opts: 
       const total = totalMinutes(sessions.filter((s) => s.day === day));
       // Day totals read as on Plan and Review: hours with one decimal.
       h.createSpan({ cls: "ql-cal-total ql-mono", text: total ? fmtHours(total) : "" });
+      const off = dayOffLabel(store, day);
+      if (off) h.createSpan({ cls: "ql-cal-dayoff", text: off });
+      if (store.workOn()) {
+        h.addClass("has-menu");
+        h.setAttr("aria-label", `${fmtDate(d, { weekday: "long", day: "numeric", month: "long" })}${off ? ` · ${off}` : ""}`);
+        h.oncontextmenu = (e) => {
+          e.preventDefault();
+          dayOffMenu(ctx, day).showAtMouseEvent(e);
+        };
+      }
     }
   }
 
@@ -78,6 +89,18 @@ export function renderTimeline(el: HTMLElement, ctx: Ctx, days: string[], opts: 
       const min = from * 60 + Math.floor(((e.clientY - rect.top) / hourPx) * 4) * 15;
       new SessionModal(plugin, { day, start: min, end: Math.min(1440, min + 30) }).open();
     };
+
+    // Work mode: the usual work window as a faint band on workdays.
+    const band = store.workWindow(day);
+    if (band) {
+      const top = Math.max(0, y(band.start));
+      const bottom = Math.min((to - from) * hourPx, y(band.end));
+      if (bottom > top) {
+        const b = col.createDiv({ cls: "ql-cal-workband", attr: { "aria-hidden": "true" } });
+        b.style.top = `${top}px`;
+        b.style.height = `${bottom - top}px`;
+      }
+    }
 
     if (opts.gaps !== false && (day === today || day === yesterday)) drawGaps(col, ctx, day, sessions.filter((s) => s.day === day), y);
 
@@ -142,8 +165,10 @@ function block(col: HTMLElement, ctx: Ctx, s: Session, top: number, bottom: numb
 /** Unlogged stretches (or one "Nothing logged" row) of today or yesterday, drawn under the sessions. */
 /** What the gap finder needs for a day: calendar window, now (today only), logged spans incl. a running timer, breaks. */
 function gapFrame(plugin: QuestlogPlugin, day: string, daySessions: Session[]) {
-  const winFrom = plugin.settings.calendarStartHour * 60;
-  const winTo = plugin.settings.calendarEndHour * 60;
+  // Work mode: gaps only inside the usual work window of a workday; other days and the evening have none.
+  const work = plugin.store.workOn() ? plugin.store.workWindow(day) : undefined;
+  const winFrom = work === null ? 0 : work ? work.start : plugin.settings.calendarStartHour * 60;
+  const winTo = work === null ? 0 : work ? work.end : plugin.settings.calendarEndHour * 60;
   const nowMs = Date.now();
   const now = day === isoDay(new Date(nowMs)) ? minutesOfDay(new Date(nowMs)) : undefined;
   const running = plugin.settings.timer;
@@ -155,14 +180,14 @@ function gapFrame(plugin: QuestlogPlugin, day: string, daySessions: Session[]) {
 /** Unlogged stretches of a day within calendar hours, as the timeline shows them. Empty when nothing is logged. */
 export function dayGaps(plugin: QuestlogPlugin, day: string): Gap[] {
   const f = gapFrame(plugin, day, plugin.store.sessions([day]));
-  if ((f.now !== undefined && f.now < f.winFrom) || !f.covered.length) return [];
+  if (f.winTo <= f.winFrom || (f.now !== undefined && f.now < f.winFrom) || !f.covered.length) return [];
   return findGaps({ covered: f.covered, from: f.winFrom, to: f.winTo, now: f.now, breaks: f.breaks });
 }
 
 function drawGaps(col: HTMLElement, ctx: Ctx, day: string, daySessions: Session[], y: (min: number) => number): void {
   const { plugin } = ctx;
   const { winFrom, winTo, now, covered, breaks } = gapFrame(plugin, day, daySessions);
-  if (now !== undefined && now < winFrom) return;
+  if (winTo <= winFrom || (now !== undefined && now < winFrom)) return;
   const items = () => gapSuggestionsFor(ctx, day);
   const add = (start: number, end: number, cls: string, text: string, breakSpan?: { start: number; end: number }) => {
     const mins = end - start;
