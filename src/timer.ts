@@ -7,6 +7,7 @@ import type { Quest, RunningTimer, Task } from "./data/model";
 import { runToSessions, workTitle } from "./data/timerlog";
 import { t } from "./i18n";
 import { undoNotice } from "./ui/undo";
+import { unplannedText } from "./data/work";
 
 export interface StartOpts {
   box?: number;
@@ -72,8 +73,13 @@ export class Timer {
     }
   }
 
+  /** Start unplanned work (⚡ and a short text) in a quest, without a task. */
+  async startUnplanned(name: string, text: string, opts: StartOpts = {}): Promise<void> {
+    await this.startQuest(name, opts, unplannedText(text));
+  }
+
   /** Start a timer on a quest without a task. Takes the quest name ("Other" for the inbox). */
-  async startQuest(name: string, opts: StartOpts = {}): Promise<void> {
+  async startQuest(name: string, opts: StartOpts = {}, taskText = ""): Promise<void> {
     const quest = this.plugin.store.quest(name);
     if (!quest || !this.plugin.store.isWorkable(quest)) {
       new Notice(t("err.questNotWorkable", { quest: questLabel(quest, name) }));
@@ -82,7 +88,7 @@ export class Timer {
     if (this.starting) return;
     this.starting = true;
     try {
-      await this.begin({ taskId: "", taskText: "", quest: quest.name }, opts);
+      await this.begin({ taskId: "", taskText, quest: quest.name }, opts);
     } finally {
       this.starting = false;
     }

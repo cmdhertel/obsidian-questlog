@@ -5,6 +5,7 @@ import { t } from "../i18n";
 import type { Ctx } from "./ctx";
 import { act } from "./components";
 import { continueTitle, onMobile, StartBox } from "./startbox";
+import { UnplannedModal } from "./work";
 
 export function captureBar(parent: HTMLElement, ctx: Ctx, focusTab: boolean): void {
   const { plugin } = ctx;
@@ -35,4 +36,5 @@ export function captureBar(parent: HTMLElement, ctx: Ctx, focusTab: boolean): vo
     cont.setAttr("aria-label", t("capture.continueNone"));
   }
   btn("is-add", "plus", t("capture.add"), () => new StartBox(plugin, "add").open());
+  if (plugin.store.workOn()) btn("is-unplanned", "zap", t("unplanned.short"), () => new UnplannedModal(plugin).open());
 }

@@ -3,7 +3,7 @@
 import { addDays, isoWeek, parseClock, weekIdToDay } from "./dates";
 import * as plan from "./plan";
 import type { Quest, Session, Task } from "./model";
-import { currentStage } from "./stages";
+import { activeStages } from "./stages";
 
 export type RitualId = "close-day" | "close-yesterday" | "start-day" | "plan-week" | "check-in";
 
@@ -41,6 +41,11 @@ export interface RitualInput {
   dismissed: Dismissed;
   /** Rituals switched on in the settings; a missing entry counts as on. */
   enabled?: Partial<Record<keyof Dismissed, boolean>>;
+  /**
+   * Work mode: whether closing today is due (the workday's target reached or its usual end passed). Replaces the
+   * fixed 16:00; false on days that are not workdays. Missing = the 16:00 rule.
+   */
+  closeReady?: boolean;
 }
 
 /** The week the planning ritual plans: the coming one once this week's review is answered, else this one. */
@@ -62,7 +67,8 @@ export function pickRitual(i: RitualInput): RitualId | null {
   const d = i.dismissed;
   const on = (k: keyof Dismissed) => i.enabled?.[k] !== false;
   const morning = i.nowMin < MORNING_UNTIL;
-  if (on("close") && i.nowMin >= CLOSE_FROM && i.todayHasSessions && !i.todayClosed && d.close !== i.today) return "close-day";
+  const closeDue = i.closeReady ?? i.nowMin >= CLOSE_FROM;
+  if (on("close") && closeDue && i.todayHasSessions && !i.todayClosed && d.close !== i.today) return "close-day";
   if (on("close") && morning && i.yesterdayHasSessions && !i.yesterdayClosed && i.yesterdayHasGaps && d.close !== yesterday) return "close-yesterday";
   if (on("start") && morning && !i.todayStarted && i.hasOpenTasks !== false && d.start !== i.today) return "start-day";
   if (on("week") && planDue(i) && d.week !== isoWeek(i.today)) return "plan-week";
@@ -94,11 +100,11 @@ export function fmClock(v: unknown): number | null {
 
 // ---------------------------------------------------------------- start the day
 
-/** Open tasks a quest would suggest: the current stage's, or the loose ones when no stage is current. */
+/** Open tasks a quest would suggest: those of its active stages (in note order), or the loose ones when none is active. */
 export function questFocusTasks(q: Pick<Quest, "tasks" | "stages">): Task[] {
-  const cur = currentStage(q.stages);
+  const running = new Set(activeStages(q.stages).map((s) => s.index));
   const open = q.tasks.filter((x) => !x.done);
-  return cur ? open.filter((x) => x.stageIndex === cur.index) : open.filter((x) => x.stageIndex === null);
+  return running.size ? open.filter((x) => x.stageIndex !== null && running.has(x.stageIndex)) : open.filter((x) => x.stageIndex === null);
 }
 
 /**

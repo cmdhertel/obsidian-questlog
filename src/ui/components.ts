@@ -1,13 +1,13 @@
 import { Menu, Notice, setIcon, setTooltip } from "obsidian";
-import type { Quest, Task } from "../data/model";
-import { addDays, clockText, fmtDuration, parseDay } from "../data/dates";
+import type { Quest, Stage, Task } from "../data/model";
+import { addDays, clockText, fmtDuration, isoWeek, parseDay } from "../data/dates";
 import type { ContinueTarget } from "../data/lastwork";
 import type { Position } from "../data/plan";
 import { fmtDate, t } from "../i18n";
 import type { Ctx } from "./ctx";
 import { workTitle } from "../data/timerlog";
 import { moduleOn } from "../data/modules";
-import { ConfirmModal, TextModal } from "./modals";
+import { ConfirmModal, QuestPickModal, TextModal } from "./modals";
 
 const DRAG_TYPE = "application/x-questlog-task";
 
@@ -324,6 +324,13 @@ export function taskRow(parent: HTMLElement, ctx: Ctx, task: Task, opts: TaskRow
 
   const main = row.createDiv({ cls: "ql-task-main" });
   const text = main.createSpan({ cls: "ql-task-text", text: task.text });
+  // 🎯 A task that leads to one of this week's goals, inline before its text.
+  const goal = task.done ? null : store.goalOf(task, isoWeek(ctx.today));
+  if (goal) {
+    const g = text.createSpan({ cls: "ql-task-goal", prepend: true, attr: { role: "img", "aria-label": t("goals.leadsTo", { goal: goal.text }) } });
+    setIcon(g, "target");
+    setTooltip(g, t("goals.leadsTo", { goal: goal.text }));
+  }
   if (opts.expandable) {
     const key = `task:${taskKey(task)}`;
     const open = ctx.state.expanded.has(key);
@@ -434,6 +441,17 @@ function taskMenu(ctx: Ctx, task: Task, quest: Quest | undefined): Menu {
     }
     m.addItem((i) => i.setTitle(t("plan.toBacklog")).setIcon("archive").setChecked(current === null).onClick(act(() => store.moveToDay(task, null))));
     m.addSeparator();
+    // Attach the task to one of this week's goals (or take it away again).
+    const week = isoWeek(today);
+    const goals = store.weekGoals(week);
+    if (goals.length) {
+      m.addItem((i) => i.setTitle(t("goals.menu")).setIsLabel(true));
+      goals.forEach((g, k) => {
+        const on = !!task.id && g.tasks.includes(task.id);
+        m.addItem((i) => i.setTitle(g.text).setIcon("target").setChecked(on).onClick(act(() => store.setTaskGoal(task, week, on ? -1 : k))));
+      });
+      m.addSeparator();
+    }
   }
   m.addItem((i) =>
     i.setTitle(t("task.rename")).setIcon("pencil").onClick(() =>
@@ -465,6 +483,15 @@ function taskMenu(ctx: Ctx, task: Task, quest: Quest | undefined): Menu {
         .setIcon("list")
         .setChecked(task.stageIndex === null)
         .onClick(act(() => (task.stageIndex === null ? Promise.resolve() : store.moveTaskToStage(task, "loose")))),
+    );
+  }
+  // Move to another quest (e.g. from one big work quest into project quests).
+  const targets = store.activeQuests().filter((q) => q.path !== task.questPath);
+  if (quest && targets.length) {
+    m.addItem((i) =>
+      i.setTitle(t("task.moveQuest")).setIcon("folder-input").onClick(() =>
+        new QuestPickModal(plugin, targets, (q) => act(() => store.moveTaskToQuest(task, q))()).open(),
+      ),
     );
   }
   m.addSeparator();
@@ -534,6 +561,12 @@ export interface AddFieldOpts {
   placeholder?: string;
   /** Remember the selected quest across renders under this key. */
   stateKey?: string;
+  /** Add to this stage of the fixed quest instead of its first active one. */
+  stage?: Stage;
+  /** Where Enter puts the task in the day; without it Enter adds at the bottom, Shift+Enter at the top. */
+  pos?: Position;
+  /** Runs after the task is added, before the re-render. */
+  onAdded?: (id: string) => void;
 }
 
 /** Inline "add task" field. */
@@ -566,20 +599,21 @@ export function addTaskField(parent: HTMLElement, ctx: Ctx, opts: AddFieldOpts):
       const q = opts.quest ?? quests.find((x) => x.path === select?.value) ?? opts.defaultQuest ?? quests[0];
       if (!text || !q) return;
       input.value = "";
-      await ctx.store.addTaskTo(q, text, opts.day, pos);
+      const id = await ctx.store.addTaskTo(q, text, opts.day, pos, opts.quest ? opts.stage : undefined);
+      opts.onAdded?.(id);
       ctx.rerender();
     });
   input.onkeydown = (e) => {
     if (e.key === "Enter" && !e.isComposing) {
       e.preventDefault();
-      submit(e.shiftKey ? "top" : "bottom")();
+      submit(opts.pos ?? (e.shiftKey ? "top" : "bottom"))();
     }
   };
   if (opts.positions) {
     iconButton(wrap, "arrow-up-to-line", t("task.addTop"), () => submit("top")());
     iconButton(wrap, "arrow-down-to-line", t("task.addBottom"), () => submit("bottom")());
   } else {
-    iconButton(wrap, "plus", t("task.add"), () => submit("bottom")());
+    iconButton(wrap, "plus", t("task.add"), () => submit(opts.pos ?? "bottom")());
   }
   return wrap;
 }

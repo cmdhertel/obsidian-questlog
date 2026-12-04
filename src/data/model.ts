@@ -1,5 +1,7 @@
 import type { DayRange, Habit, HabitMark } from "./habits";
 import type { Period } from "./periods";
+import type { Area, DayOff } from "./work";
+import type { WeekGoal } from "./weekgoals";
 
 export type QuestStatus = "active" | "paused" | "done";
 
@@ -53,6 +55,8 @@ export interface Quest {
   name: string;
   /** "other" is the built-in inbox for everything that is not quest work. */
   kind: "quest" | "other";
+  /** `area: work` in the frontmatter; everything else (and Other) is life. Only used with work mode on. */
+  area: Area;
   status: QuestStatus;
   color: string;
   /** Lucide icon name. */
@@ -111,6 +115,12 @@ export interface DayLog {
   closingLine: string;
   /** The `## Habit Log` section: mark by habit id. */
   habitLog: Record<string, HabitMark>;
+  /** `day_off`: vacation, sick, holiday or comp; null on an ordinary day. */
+  dayOff: DayOff | null;
+  /** `work_hours`: this day's own work target in hours; null = the usual one. */
+  workHours: number | null;
+  /** `blocker`: what holds work up, written when closing the workday; read by the standup. */
+  blocker: string;
 }
 
 export interface Review {
@@ -123,6 +133,12 @@ export interface Review {
   answers: Record<string, string>;
   /** `plan_hours`: hours per quest name for the week; null when the note has none. */
   planHours: Record<string, number> | null;
+  /** `life_days`: weekdays (0 = Sunday) set aside for each life quest that week; null when the note has none. */
+  lifeDays: Record<string, number[]> | null;
+  /** `work_focus`: work quests picked as the week's focus by older versions (now the goals' quests); read only. */
+  workFocus: string[];
+  /** `week_goals`: up to three results the week should bring, with their tasks; empty when none were set. */
+  weekGoals: WeekGoal[];
 }
 
 export interface RunningTimer {

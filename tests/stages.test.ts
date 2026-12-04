@@ -392,3 +392,49 @@ describe("mixed line endings and code blocks", () => {
     );
   });
 });
+
+describe("active stages", () => {
+  it("is the first unreached stage when none is started", () => {
+    const n = NOTE.replace("### Part two 🛫 2026-10-20", "### Part two");
+    expect(st.activeStages(st.parseStages(n)).map((s) => s.name)).toEqual(["Part two"]);
+  });
+
+  it("is every started stage without ✅, in note order", () => {
+    const n = NOTE.replace("### Edit", "### Edit 🛫 2026-11-02");
+    const s = st.parseStages(n);
+    expect(st.activeStages(s).map((x) => x.name)).toEqual(["Part two", "Edit"]);
+    expect(st.currentStage(s)?.name).toBe("Part two");
+    expect(st.isActiveStage(s, 2)).toBe(true);
+    expect(st.isActiveStage(s, 0)).toBe(false);
+  });
+
+  it("prefers a started stage over an earlier unstarted one", () => {
+    const n = NOTE.replace("### Part two 🛫 2026-10-20", "### Part two").replace("### Edit", "### Edit 🛫 2026-11-02");
+    expect(st.currentStage(st.parseStages(n))?.name).toBe("Edit");
+  });
+
+  it("is empty when every stage is reached", () => {
+    const n = NOTE.replace("📅 2026-12-15", "📅 2026-12-15 ✅ 2026-11-01").replace("### Edit", "### Edit ✅ 2026-11-02");
+    expect(st.activeStages(st.parseStages(n))).toEqual([]);
+  });
+
+  it("starts a stage next to the active one; started and reached stages stay", () => {
+    const out = st.startStage(NOTE, 2, "2026-11-30");
+    expect(out).toContain("### Edit 🛫 2026-11-30\n");
+    expect(st.activeStages(st.parseStages(out)).map((s) => s.name)).toEqual(["Part two", "Edit"]);
+    expect(st.startStage(NOTE, 1, "2026-11-30")).toBe(NOTE);
+    expect(st.startStage(NOTE, 0, "2026-11-30")).toBe(NOTE);
+  });
+
+  it("sets a stage aside only while another started one stays active", () => {
+    const both = st.startStage(NOTE, 2, "2026-11-30");
+    expect(st.unstartStage(both, 2)).toBe(NOTE);
+    expect(st.unstartStage(NOTE, 1)).toBe(NOTE);
+  });
+
+  it("adds a task to a chosen active stage", () => {
+    const both = st.startStage(NOTE, 2, "2026-11-30");
+    const out = st.addTaskToStage(both, 2, "- [ ] Proofread 🆔 p1", NAMES);
+    expect(md.parseTasks(out, "q").find((t) => t.id === "p1")?.stage).toBe("Edit");
+  });
+});

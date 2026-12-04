@@ -1,9 +1,9 @@
-// Stages on the quest page: a path of nodes, the current stage open with its tasks, the others folded. Plus the soft compass.
+// Stages on the quest page: a path of nodes, the active stages open with their tasks, the others folded. Plus the soft compass.
 import { Menu, setIcon, setTooltip } from "obsidian";
 import { fmtHours, parseDay } from "../data/dates";
 import type { Quest, Session, Stage } from "../data/model";
 import { compass } from "../data/compass";
-import { currentStage } from "../data/stages";
+import { activeStages, isActiveStage } from "../data/stages";
 import { nextOpenStage } from "../data/stageedit";
 import { stageMinutes } from "../data/stagehours";
 import { fmtDate, t } from "../i18n";
@@ -24,7 +24,7 @@ export function stageLabel(s: Stage): string {
 
 function stateOf(q: Quest, s: Stage): "reached" | "current" | "upcoming" {
   if (s.reached) return "reached";
-  return currentStage(q.stages)?.index === s.index ? "current" : "upcoming";
+  return isActiveStage(q.stages, s.index) ? "current" : "upcoming";
 }
 
 /** Dates under a node: reached "Sep 1 – Sep 28", current "since … · due …", upcoming "due …". */
@@ -142,6 +142,24 @@ function stageMenu(ctx: Ctx, q: Quest, s: Stage): Menu {
     );
   }
   m.addSeparator();
+  const active = activeStages(q.stages);
+  if (!s.reached && !active.some((a) => a.index === s.index)) {
+    m.addItem((i) =>
+      i.setTitle(t("stage.start")).setIcon("play").onClick(() => {
+        keepFocus(ctx, q, s.index);
+        act(() => store.startStage(q, s))();
+      }),
+    );
+  }
+  // Setting a stage aside only while another started one stays active.
+  if (s.started && !s.reached && active.some((a) => a.index !== s.index && a.started)) {
+    m.addItem((i) =>
+      i.setTitle(t("stage.unstart")).setIcon("pause").onClick(() => {
+        keepFocus(ctx, q, s.index);
+        act(() => store.unstartStage(q, s))();
+      }),
+    );
+  }
   if (s.reached) {
     m.addItem((i) =>
       i.setTitle(t("stage.reopen")).setIcon("rotate-ccw").onClick(() => {
@@ -163,11 +181,11 @@ function stageMenu(ctx: Ctx, q: Quest, s: Stage): Menu {
 }
 
 /**
- * The soft compass under the current stage: days left and, with enough done tasks, whether the pace fits.
- * Only for an active quest with a 📅 on its current stage. Muted, never a warning colour.
+ * The soft compass under an active stage: days left and, with enough done tasks, whether the pace fits.
+ * Only for an active quest with a 📅 on an active stage. Muted, never a warning colour.
  */
 export function compassLine(parent: HTMLElement, ctx: Ctx, q: Quest, s: Stage, opts: { actions?: boolean } = {}): HTMLElement | null {
-  if (q.status !== "active" || s.reached || !s.target || currentStage(q.stages)?.index !== s.index) return null;
+  if (q.status !== "active" || s.reached || !s.target || !isActiveStage(q.stages, s.index)) return null;
   const open = q.tasks.filter((x) => !x.done && x.stageIndex === s.index).length;
   const doneDates = q.tasks.filter((x) => x.done && x.doneDate && x.stageIndex === s.index).map((x) => x.doneDate!);
   const c = compass({ today: ctx.today, target: s.target, started: s.started, openTasks: open, doneDates });
@@ -194,11 +212,29 @@ export function compassLine(parent: HTMLElement, ctx: Ctx, q: Quest, s: Stage, o
   return el;
 }
 
+/** One line for a quest card: "Stage 2 of 4: Name", or every active stage when several run at once. */
+export function stageSummary(q: Quest): string {
+  const act = activeStages(q.stages);
+  const cur = act[0];
+  if (!cur) return t("stage.allReached");
+  if (act.length === 1) return t("quest.stageOf", { i: cur.index + 1, n: q.stages.length, name: stageLabel(cur) });
+  return t("quest.stagesActive", { n: act.length, names: act.map(stageLabel).join(", ") });
+}
+
+/** The compass of the first active stage that has one (a card has room for a single line). */
+export function cardCompass(parent: HTMLElement, ctx: Ctx, q: Quest): HTMLElement | null {
+  for (const s of activeStages(q.stages)) {
+    const el = compassLine(parent, ctx, q, s, { actions: false });
+    if (el) return el;
+  }
+  return null;
+}
+
 /** The stage section of a quest page. Call only when the quest has stages. */
 export function renderStagePath(parent: HTMLElement, ctx: Ctx, q: Quest, sessions: Session[]): void {
   const { state, store, today } = ctx;
   const hours = stageMinutes(q.stages, q.tasks, sessions);
-  const cur = currentStage(q.stages);
+  const cur = activeStages(q.stages)[0] ?? null;
   const card = parent.createDiv({ cls: "ql-card ql-section ql-stages" });
   const reachedN = q.stages.filter((s) => s.reached).length;
   sectionHead(card, t("stage.title"), "milestone", `${reachedN}/${q.stages.length}`);
@@ -217,7 +253,7 @@ export function renderStagePath(parent: HTMLElement, ctx: Ctx, q: Quest, session
   }
   if (!cur) card.createDiv({ cls: "ql-stage-all", text: t("stage.allReached") });
 
-  // Stage blocks: the current one open, the others folded.
+  // Stage blocks: the active ones open, the others folded.
   const blocks = card.createDiv({ cls: "ql-stage-list" });
   for (const s of q.stages) {
     const st = stateOf(q, s);
@@ -277,7 +313,7 @@ export function renderStagePath(parent: HTMLElement, ctx: Ctx, q: Quest, session
         taskRow(list, ctx, x, { hint: day ? dayHint(day, today) : undefined });
       }
       if (!open.length) empty(list, t("stage.noTasks"), "list-checks");
-      if (q.status !== "done") addTaskField(body, ctx, { quest: q, day: null, stateKey: `stage-${q.path}-${s.index}`, placeholder: t("stage.addTask") });
+      if (q.status !== "done") addTaskField(body, ctx, { quest: q, stage: s, day: null, stateKey: `stage-${q.path}-${s.index}`, placeholder: t("stage.addTask") });
       if (done.length) body.createDiv({ cls: "ql-stage-foot", text: t("stage.doneCount", { done: done.length, all: tasks.length }) });
     } else {
       const list = body.createDiv({ cls: "ql-list" });

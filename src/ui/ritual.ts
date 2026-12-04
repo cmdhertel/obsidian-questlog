@@ -5,6 +5,7 @@ import { pickCheckinQuest, quietWeeks } from "../data/checkin";
 import { minutesByWeekStart } from "../data/dots";
 import type { Quest } from "../data/model";
 import { pickRitual, weekToPlan, type RitualId, type RitualInput } from "../data/rituals";
+import { shutdownReady } from "../data/work";
 import { totalMinutes } from "../data/stats";
 import type QuestlogPlugin from "../main";
 import { fmtDate, t } from "../i18n";
@@ -12,6 +13,7 @@ import { isOn } from "../settings";
 import type { Ctx } from "./ctx";
 import { act, button } from "./components";
 import { dayGaps } from "./timeline";
+import { isShutdown } from "./work";
 import { dismiss } from "./rituals/frame";
 import { renderStartDay } from "./rituals/start-day";
 import { renderCloseDay } from "./rituals/close-day";
@@ -53,9 +55,21 @@ export function buildRitualInput(plugin: QuestlogPlugin, now = new Date()): Ritu
   const td = store.days.get(today);
   const yd = store.days.get(yesterday);
   const yesterdayHasSessions = store.sessions([yesterday]).length > 0;
+  const nowMin = minutesOfDay(now);
+  // Work mode: the workday closes when its hours are in or its usual end has passed; free days have no closing.
+  const closeReady = store.workOn()
+    ? shutdownReady({
+        workday: store.isWorkday(today),
+        nowMin,
+        to: store.work.to,
+        targetMin: store.dayTarget(today),
+        workMin: totalMinutes(store.workSessions([today])),
+      })
+    : undefined;
   return {
+    closeReady,
     today,
-    nowMin: minutesOfDay(now),
+    nowMin,
     todayHasSessions: store.sessions([today]).length > 0,
     todayStarted: td?.dayStarted != null,
     hasOpenTasks: store.allTasks().some((x) => !x.done),
@@ -88,6 +102,7 @@ function lineText(ctx: Ctx, id: RitualId, input: RitualInput): string {
   const { store } = ctx;
   switch (id) {
     case "close-day": {
+      if (isShutdown(store, input.today)) return t("ritual.line.shutdown", { time: fmtDuration(totalMinutes(store.workSessions([input.today]))) });
       const min = totalMinutes(store.sessions([input.today]));
       return min ? t("ritual.line.closeDay", { time: fmtDuration(min) }) : t("ritual.line.closeDayNone");
     }
@@ -154,7 +169,7 @@ export function renderRitualSlot(el: HTMLElement, ctx: Ctx): void {
   const acts = line.createDiv({ cls: "ql-ritual-actions" });
   button(
     acts,
-    t(BUTTON[id]),
+    id === "close-day" && isShutdown(ctx.store, input.today) ? t("ritual.btn.shutdown") : t(BUTTON[id]),
     () => {
       const target = ritualTarget(ctx.plugin, id, input.today);
       if (target) ctx.view.openRitual(target);

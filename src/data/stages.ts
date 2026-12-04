@@ -103,8 +103,25 @@ export function parseStages(content: string): Stage[] {
   return stagesOf(layout(content));
 }
 
+/**
+ * The stages being worked on, in note order. Several can run at once: every stage with 🛫 and without ✅ is active.
+ * When none is started, the first stage without ✅ is (so a note written by hand, without 🛫, still has one).
+ */
+export function activeStages(stages: Stage[]): Stage[] {
+  const started = stages.filter((s) => s.started && !s.reached);
+  if (started.length) return started;
+  const first = stages.find((s) => !s.reached);
+  return first ? [first] : [];
+}
+
+/** True when stage `index` is one of the active stages. */
+export function isActiveStage(stages: Stage[], index: number): boolean {
+  return activeStages(stages).some((s) => s.index === index);
+}
+
+/** The first active stage, where new tasks of the quest go; null when every stage is reached. */
 export function currentStage(stages: Stage[]): Stage | null {
-  return stages.find((s) => !s.reached) ?? null;
+  return activeStages(stages)[0] ?? null;
 }
 
 /** The stage whose line range holds this line, or null (loose). */
@@ -289,10 +306,21 @@ export function moveTaskToStage(content: string, taskLine: number, target: numbe
   const from = stageOfLine(stages, taskLine);
   if (target === "loose" ? !from && !inStagesSection(lay, taskLine) : from?.index === target) return content;
   if (target !== "loose" && !stages[target]) return content;
+  const taken = takeTaskBlock(content, taskLine);
+  return taken ? insertBlock(taken.content, target, taken.block, names) : content;
+}
+
+/**
+ * Cut a task line with its indented children (a code block that starts indented belongs to it whole). Returns the
+ * content without them and the lines taken, or null when `taskLine` is not a task outside code.
+ */
+export function takeTaskBlock(content: string, taskLine: number): { content: string; block: string[] } | null {
+  const lay = layout(content);
+  const first = lay.ls[taskLine];
+  if (first === undefined || lay.mask[taskLine] || !TASKLINE_RE.test(bare(first))) return null;
   const indent = (l: string) => /^\s*/.exec(l)?.[0].length ?? 0;
   const base = indent(first);
   let e = taskLine + 1;
-  // Indented lines belong to the task; a code block that starts indented belongs to it whole, blank lines included.
   let fence = false;
   for (; e < lay.ls.length; e++) {
     const l = bare(lay.ls[e] ?? "");
@@ -302,7 +330,13 @@ export function moveTaskToStage(content: string, taskLine: number, target: numbe
   const block = lay.ls.slice(taskLine, e).map(bare);
   lay.ls.splice(taskLine, e - taskLine);
   fixEnds(lay.ls, eolOf(content));
-  return insertBlock(lay.ls.join("\n"), target, block, names);
+  return { content: lay.ls.join("\n"), block };
+}
+
+/** Put a task block (from `takeTaskBlock`) into a note: the current stage, else the Tasks section. */
+export function insertTaskBlock(content: string, block: string[], names: SectionNames): string {
+  const cur = currentStage(parseStages(content));
+  return insertBlock(content, cur ? cur.index : "loose", block, names);
 }
 
 /** True for lines of the Stages section outside every stage (before the first `###`). */
@@ -314,6 +348,25 @@ export function startCurrentStage(content: string, today: string): string {
   const cur = currentStage(parseStages(content));
   if (!cur || cur.started) return content;
   return setStageDates(content, cur.index, { started: today });
+}
+
+/** Start stage `index` today, next to the stages already active. Reached or started stages stay as they are. */
+export function startStage(content: string, index: number, today: string): string {
+  const s = parseStages(content)[index];
+  if (!s || s.reached || s.started) return content;
+  return setStageDates(content, index, { started: today });
+}
+
+/**
+ * Set an active stage aside again: its 🛫 goes, so it is upcoming. Only while another started stage stays active, so
+ * the quest never falls back to a different stage by surprise.
+ */
+export function unstartStage(content: string, index: number): string {
+  const stages = parseStages(content);
+  const s = stages[index];
+  if (!s || s.reached || !s.started) return content;
+  if (!stages.some((o) => o.index !== index && o.started && !o.reached)) return content;
+  return setStageDates(content, index, { started: null });
 }
 
 export function reopenStage(content: string, index: number): string {

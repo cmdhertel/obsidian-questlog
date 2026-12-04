@@ -211,3 +211,29 @@ describe("section text", () => {
     expect(md.writeSectionText(crlf, "Closing line", "New.", H)).toBe("## Sessions\r\n- x\r\n\r\n## Closing line\r\nNew.\r\n");
   });
 });
+
+describe("sections written under another language", () => {
+  it("adds a session under an existing English heading while the UI is German", () => {
+    const c = "---\ntype: questlog-day\n---\n\n## Sessions\n";
+    const out = md.insertSession(c, ["Sitzungen", "Sessions"], { start: 60, end: 90, taskText: "X", quest: "Q", taskId: "" });
+    expect(out).toBe("---\ntype: questlog-day\n---\n\n## Sessions\n- 01:00–01:30 X · [[Q]]\n");
+    expect(out).not.toContain("Sitzungen");
+  });
+
+  it("creates the section in the first language when none exists", () => {
+    const out = md.insertSession("", ["Sitzungen", "Sessions"], { start: 60, end: 90, taskText: "X", quest: "Q", taskId: "" });
+    expect(out).toContain("## Sitzungen\n");
+  });
+
+  it("finds the heading in any language", () => {
+    expect(md.sectionHeading("## Tasks\n- [ ] a\n", ["Aufgaben", "Tasks"])).toBe("Tasks");
+    expect(md.sectionHeading("## Notes\n", ["Aufgaben", "Tasks"])).toBe("Aufgaben");
+    expect(md.appendToSectionAny("## Tasks\n- [ ] a\n", ["Aufgaben", "Tasks"], "- [ ] b")).toBe("## Tasks\n- [ ] a\n- [ ] b\n");
+  });
+
+  it("writes review answers under an existing heading of another language", () => {
+    const c = "## Reflection\n\n### Q1\nold\n";
+    const out = md.writeAnswers(c, md.sectionHeading(c, ["Reflexion", "Reflection"]), [["Q1", "new"]]);
+    expect(out).toBe("## Reflection\n\n### Q1\nnew\n");
+  });
+});

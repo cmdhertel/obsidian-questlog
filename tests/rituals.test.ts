@@ -7,6 +7,7 @@ import {
   leftovers,
   pickRitual,
   planPrefill,
+  questFocusTasks,
   startCandidates,
   weekToPlan,
   type Dismissed,
@@ -250,5 +251,20 @@ describe("planPrefill", () => {
     expect(planPrefill(q, "2027-W01", (w) => (w === "2026-W53" ? { Garden: 4 } : null))).toBe(4);
     expect(planPrefill(q, "2026-W49", () => ({ Other: 1 }))).toBe(2);
     expect(planPrefill(q, "2026-W49", () => ({ Garden: "lots" }) as unknown as Record<string, number>)).toBe(2);
+  });
+});
+
+describe("questFocusTasks", () => {
+  const stage = (index: number, started: string | null, reached: string | null = null) => ({ index, name: `S${index}`, started, target: null, reached, line: index, end: index + 1 });
+  it("lists the open tasks of every active stage", () => {
+    const tasks = [
+      task("a", "A.md", { stageIndex: 0 }),
+      task("b", "A.md", { stageIndex: 1 }),
+      task("c", "A.md", { stageIndex: 2 }),
+      task("d", "A.md", { stageIndex: 1, done: true }),
+      task("e", "A.md"),
+    ];
+    const q = quest("A.md", tasks, { stages: [stage(0, "2026-11-01", "2026-11-10"), stage(1, "2026-11-11"), stage(2, "2026-11-20")] });
+    expect(questFocusTasks(q).map((x) => x.id)).toEqual(["b", "c"]);
   });
 });

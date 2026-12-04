@@ -2,7 +2,7 @@ import { Notice, Platform, Plugin, setIcon, setTooltip, type WorkspaceLeaf } fro
 import type { Task } from "./data/model";
 import type { StartOpts } from "./timer";
 import { QuestStore } from "./data/store";
-import { clockText, isoDay } from "./data/dates";
+import { clockText, isoDay, minutesOfDay } from "./data/dates";
 import { ActivityCounter, nudgeDue } from "./data/nudge";
 import { DEFAULT_SETTINGS, QuestlogSettingTab, mergeSettings, tabOn, type QuestlogSettings, type TabId } from "./settings";
 import { Timer } from "./timer";
@@ -13,7 +13,10 @@ import { undoNotice } from "./ui/undo";
 import { QuestlogView, VIEW_TYPE, type OpenRitual, type ZenMode } from "./ui/view";
 import { closeDayTarget, ritualTarget } from "./ui/ritual";
 import { StartBox, continueTitle } from "./ui/startbox";
+import { DaySummaryModal } from "./ui/daysummary";
 import { t } from "./i18n";
+import { UnplannedModal, copyStandup, copyWeeklyStatus } from "./ui/work";
+import type { HomeArea } from "./data/work";
 
 export default class QuestlogPlugin extends Plugin {
   settings: QuestlogSettings = { ...DEFAULT_SETTINGS };
@@ -136,6 +139,23 @@ export default class QuestlogPlugin extends Plugin {
           if (view instanceof QuestlogView) view.openRitual(r);
         },
       });
+    this.addCommand({ id: "day-summary", name: t("cmd.daySummary"), callback: () => new DaySummaryModal(this, this.today()).open() });
+    // Work mode: hidden while it is off.
+    const workCommand = (id: string, name: string, run: () => void) =>
+      this.addCommand({
+        id,
+        name,
+        checkCallback: (checking) => {
+          if (!this.store?.workOn()) return false;
+          if (!checking) run();
+          return true;
+        },
+      });
+    workCommand("unplanned", t("cmd.unplanned"), () => new UnplannedModal(this).open());
+    workCommand("copy-standup", t("cmd.standup"), act(() => copyStandup(this)));
+    workCommand("copy-weekly-status", t("cmd.weeklyStatus"), act(() => copyWeeklyStatus(this)));
+    workCommand("home-work", t("cmd.homeWork"), () => void this.setHomeArea("work"));
+    workCommand("home-life", t("cmd.homeLife"), () => void this.setHomeArea("life"));
     ritual("ritual-start-day", t("cmd.ritualStartDay"), () => ({ id: "start-day", day: this.today() }));
     ritual("ritual-close-day", t("cmd.ritualCloseDay"), () => {
       const day = closeDayTarget(this);
@@ -147,6 +167,14 @@ export default class QuestlogPlugin extends Plugin {
       if (!r) new Notice(t("ritual.noCheckin"));
       return r;
     });
+  }
+
+  /** Switch Home to work, life or all, and show it. */
+  async setHomeArea(area: HomeArea): Promise<void> {
+    this.settings.homeArea = area;
+    await this.saveSettings();
+    await this.openView("home");
+    this.refreshViews();
   }
 
   /** Resume the last work; opens the Start box when there is nothing to resume. */
@@ -264,11 +292,20 @@ export default class QuestlogPlugin extends Plugin {
     const nudgeMinutes = this.settings.nudgeMinutes;
     if (Platform.isMobile || nudgeMinutes <= 0 || this.activity.minutes < nudgeMinutes) return false;
     const store = this.store;
+    const today = this.today();
+    // Work mode: quiet outside the usual work window, and only planned work tasks count.
+    let planned = store.dayTasks(today).filter((x) => store.questOf(x)?.kind === "quest");
+    if (store.workOn()) {
+      const win = store.workWindow(today);
+      const now = minutesOfDay(new Date());
+      if (!win || now < win.start || now >= win.end) return false;
+      planned = planned.filter((x) => store.areaOf(store.questOf(x)?.name ?? "") === "work");
+    }
     return nudgeDue({
       minutes: this.activity.minutes,
       nudgeMinutes,
       running: !!this.settings.timer,
-      plannedQuestTasks: store.dayTasks(this.today()).filter((x) => store.questOf(x)?.kind === "quest").length,
+      plannedQuestTasks: planned.length,
       mobile: Platform.isMobile,
     });
   }

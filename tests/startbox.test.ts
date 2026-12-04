@@ -6,7 +6,7 @@ const task = (text: string, line: number, id = "", done = false): Task => ({
   id, text, done, doneDate: null, line, questPath: "", stage: null, stageIndex: null,
 });
 const quest = (name: string, order: number, over: Partial<Quest> = {}): Quest => ({
-  path: `${name}.md`, name, kind: "quest", status: "active", color: "", icon: "", why: "",
+  path: `${name}.md`, name, kind: "quest", area: "life", status: "active", color: "", icon: "", why: "",
   weeklyHours: 0, order, tasks: [], stages: [], habits: [], inactive: [], created: null, checkedIn: null, paused: null, finished: null, ...over,
 });
 const travel = quest("Travel book", 1);

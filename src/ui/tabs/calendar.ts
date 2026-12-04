@@ -9,6 +9,7 @@ import type { Ctx } from "../ctx";
 import { SessionModal } from "../modals";
 import { button, dot, empty, iconButton, pageHead, questName, sectionHead, segmented } from "../components";
 import { renderTimeline, sessionTitle } from "../timeline";
+import { dayOffLabel, dayOffMenu, workWeekTarget } from "../work";
 
 export type CalendarView = "day" | "week";
 
@@ -35,7 +36,16 @@ export function renderCalendar(el: HTMLElement, ctx: Ctx): void {
   const title = single
     ? fmtDate(parseDay(state.calendarDay), { weekday: "long", day: "numeric", month: "long" })
     : `${fmt(first)} – ${fmt(last)}`;
-  const actions = pageHead(el, title, `${t("common.week")} ${isoWeek(week[0]!).replace(/^\d{4}-W0?/, "")} · ${target ? t("cal.ofTarget", { h: fmtHours(questMin), target: `${target}h` }) : fmtHours(questMin)}`);
+  const weekNo = `${t("common.week")} ${isoWeek(week[0]!).replace(/^\d{4}-W0?/, "")}`;
+  let sub = `${weekNo} · ${target ? t("cal.ofTarget", { h: fmtHours(questMin), target: `${target}h` }) : fmtHours(questMin)}`;
+  if (store.workOn()) {
+    // Work against the workdays' target, life (everything else) as hours.
+    const workMin = totalMinutes(store.workSessions(week));
+    const workTarget = workWeekTarget(store, week);
+    const lifeMin = totalMinutes(weekSessions) - workMin;
+    sub = `${weekNo} · ${t("area.work")} ${workTarget ? `${fmtHours(workMin)} / ${fmtHours(workTarget)}` : fmtHours(workMin)} · ${t("area.life")} ${fmtHours(lifeMin)}`;
+  }
+  const actions = pageHead(el, title, sub);
 
   const seg = segmented<CalendarView>(
     actions,
@@ -115,7 +125,14 @@ function dayList(el: HTMLElement, ctx: Ctx, day: string): void {
   const sessions = store.sessions([day]).sort((a, b) => a.start - b.start);
   const card = el.createDiv({ cls: "ql-card ql-section ql-cal-daylist" });
   const total = totalMinutes(sessions);
-  sectionHead(card, fmtDate(parseDay(day), { weekday: "long" }), "list", total ? fmtDuration(total) : undefined);
+  const off = dayOffLabel(store, day);
+  const acts = sectionHead(card, fmtDate(parseDay(day), { weekday: "long" }) + (off ? ` · ${off}` : ""), "list", total ? fmtDuration(total) : undefined);
+  if (store.workOn()) {
+    iconButton(acts, "calendar-off", t("dayoff.title"), () => {}).onclick = (e) => {
+      e.stopPropagation();
+      dayOffMenu(ctx, day).showAtMouseEvent(e);
+    };
+  }
   if (!sessions.length) {
     empty(card, t("cal.dayEmpty"), "calendar-days");
     return;
